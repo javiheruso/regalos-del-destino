@@ -1,5 +1,7 @@
 import type { GameState } from '../../engine/types';
 import type { Controls } from '../../engine/types';
+import { finalStretchActive } from '../../domain/finalStretch';
+import { roundProgress } from '../../domain/turnOrder';
 import { formatElapsed, formatRemaining } from '../format';
 import { Roller, type RollerItem } from '../components/Roller';
 
@@ -13,6 +15,8 @@ interface GameScreenProps {
   storageError: string | null;
   onSpin: () => void;
   onAdvance: () => void;
+  onOpeningEnded: () => void;
+  onBreakFreeze: (breakFreeze: boolean) => void;
   onPause: () => void;
   onResume: () => void;
   onAbandon: () => void;
@@ -26,6 +30,12 @@ interface GameScreenProps {
   logoUrl?: string | null;
 }
 
+function segmentLabel(state: GameState): string | null {
+  if (!state.config.phasesEnabled) return null;
+  if (state.phase === 'collective-opening') return 'Apertura colectiva';
+  return state.segment === 'discovery' ? 'Descubrimiento' : 'Conquista';
+}
+
 export function GameScreen({
   state,
   controls,
@@ -36,6 +46,8 @@ export function GameScreen({
   storageError,
   onSpin,
   onAdvance,
+  onOpeningEnded,
+  onBreakFreeze,
   onPause,
   onResume,
   onAbandon,
@@ -49,8 +61,11 @@ export function GameScreen({
   logoUrl = null,
 }: GameScreenProps) {
   const spinning = state.phase === 'spinning';
+  const opening = state.phase === 'collective-opening';
   const awaitingVoice =
-    state.phase === 'intro' || state.phase === 'narrating-main';
+    state.phase === 'intro' ||
+    state.phase === 'narrating-main' ||
+    opening;
   const resultName = spinning ? null : (state.result?.actionName ?? null);
   const resultAction = state.result
     ? (state.actions.find((action) => action.id === state.result?.actionId) ??
@@ -63,6 +78,11 @@ export function GameScreen({
       : formatRemaining(remaining);
   const timerLabel =
     state.config.completionMode === 'rounds' ? 'Tiempo jugado' : 'Tiempo restante';
+  const segment = segmentLabel(state);
+  const freezeRemaining = state.activeFreeze?.remaining ?? null;
+  const directionLabel = state.direction === 1 ? 'Horario' : 'Antihorario';
+  const finalStretch = finalStretchActive(state.finalStretchWarnings);
+  const terminal = controls.terminal;
 
   return (
     <main className="screen screen--game" data-testid="game-screen">
@@ -94,9 +114,10 @@ export function GameScreen({
             </strong>
           </div>
           <div className="stat">
-            <span className="stat__label">Jugador</span>
-            <strong className="stat__value">
-              {state.player}/{state.config.players}
+            <span className="stat__label">Progreso de ronda</span>
+            <strong className="stat__value" data-testid="round-progress">
+              {roundProgress(state.confirmedTurns, state.config.players)}/
+              {state.config.players}
             </strong>
           </div>
           <div className="stat">
@@ -126,9 +147,39 @@ export function GameScreen({
         </div>
       </header>
 
+      <div className="game__badges" aria-live="polite">
+        {segment ? (
+          <span className="badge badge--segment" data-testid="segment-badge">
+            {segment}
+          </span>
+        ) : null}
+        <span className="badge badge--direction" data-testid="direction">
+          Sentido · {directionLabel}
+        </span>
+        {freezeRemaining !== null ? (
+          <span className="badge badge--freeze" data-testid="freeze-badge">
+            Congelado ({freezeRemaining})
+          </span>
+        ) : null}
+        {finalStretch ? (
+          <span
+            className="badge badge--final-stretch"
+            data-testid="final-stretch-badge"
+          >
+            Recta final
+          </span>
+        ) : null}
+        {opening ? (
+          <span className="visually-hidden">
+            El temporizador está en pausa durante la apertura.
+          </span>
+        ) : null}
+      </div>
+
       {state.pendingEnd ? (
         <p className="alert alert--warning" role="status">
-          Se ha agotado el tiempo: la partida terminará al confirmar este turno.
+          Se ha agotado el tiempo: la partida terminará cuando se cierre este
+          turno.
         </p>
       ) : null}
       {state.error && !state.audioBlocked ? (
@@ -167,7 +218,35 @@ export function GameScreen({
         />
       </div>
 
-      {awaitingVoice ? (
+      {opening ? (
+        <section className="opening-panel marquee-panel" data-testid="opening-panel">
+          <h2>Apertura colectiva</h2>
+          <p>Es el momento de abrir todos los regalos.</p>
+          <p className="muted">
+            El temporizador está en pausa durante la apertura.
+          </p>
+          <div className="opening-panel__actions">
+            <button
+              type="button"
+              className="button button--play button--large"
+              onClick={onOpeningEnded}
+              data-testid="opening-continue"
+            >
+              Continuar
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={onOpeningEnded}
+              data-testid="opening-continue-silent"
+            >
+              Continuar sin voz
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {awaitingVoice && !opening ? (
         <div className="game__voice-fallback">
           <p className="muted">
             Si la locución no empieza, puedes continuar sin voz.
@@ -183,26 +262,64 @@ export function GameScreen({
         </div>
       ) : null}
 
-      <div className="game__controls">
-        <button
-          type="button"
-          className="button button--spin button--huge"
-          onClick={onSpin}
-          disabled={!controls.canSpin}
-          data-testid="spin-button"
-        >
-          GIRAR
-        </button>
-        <button
-          type="button"
-          className="button button--play button--huge"
-          onClick={onAdvance}
-          disabled={!controls.canAdvance}
-          data-testid="advance-button"
-        >
-          SIGUIENTE JUGADOR
-        </button>
-      </div>
+      {!opening && terminal ? (
+        <p className="muted courtesy-hint" data-testid="terminal-close-hint">
+          La partida se cerrará sola al terminar la cortesía.
+        </p>
+      ) : null}
+      {!opening && !terminal && state.phase === 'executing-action' && controls.canAdvance ? (
+        <p className="muted courtesy-hint" data-testid="courtesy-hint">
+          Usa «Siguiente jugador» para confirmar el turno. La última acción se
+          cierra sola tras la cortesía.
+        </p>
+      ) : null}
+
+      {!opening ? (
+        <div className="game__controls">
+          <button
+            type="button"
+            className="button button--spin button--huge"
+            onClick={onSpin}
+            disabled={!controls.canSpin}
+            data-testid="spin-button"
+          >
+            GIRAR
+          </button>
+          {controls.canBreakFreeze ? (
+            <div className="break-freeze" data-testid="break-freeze">
+              <p className="break-freeze__question">¿Romper la congelación?</p>
+              <div className="break-freeze__actions">
+                <button
+                  type="button"
+                  className="button button--accent"
+                  onClick={() => onBreakFreeze(true)}
+                  data-testid="break-freeze-confirm"
+                >
+                  Sí, cancelar el contador
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => onBreakFreeze(false)}
+                  data-testid="break-freeze-cancel"
+                >
+                  No, mantener la congelación
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="button button--play button--huge"
+              onClick={onAdvance}
+              disabled={!controls.canAdvance}
+              data-testid="advance-button"
+            >
+              SIGUIENTE JUGADOR
+            </button>
+          )}
+        </div>
+      ) : null}
 
       <div className="volumes" aria-label="Volumen">
         <label>
@@ -243,7 +360,7 @@ export function GameScreen({
         </label>
       </div>
 
-      {state.paused ? (
+      {state.paused && !opening ? (
         <div className="pause-overlay" data-testid="pause-overlay">
           <div className="pause-overlay__card marquee-panel">
             <h2>Partida en pausa</h2>

@@ -19,8 +19,15 @@ export interface GameSnapshot {
   savedAt: number;
 }
 
+/** Settings plus the migration provenance needed by the boot path. */
+export interface LoadedSettings {
+  config: SessionConfig;
+  migratedFromV1: boolean;
+}
+
 export interface GameRepository {
   loadSettings(): Promise<SessionConfig | null>;
+  loadSettingsWithMeta(): Promise<LoadedSettings | null>;
   saveSettings(config: SessionConfig): Promise<void>;
   loadActions(): Promise<ActionDefinition[] | null>;
   saveActions(actions: ActionDefinition[]): Promise<void>;

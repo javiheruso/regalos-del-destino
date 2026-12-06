@@ -38,7 +38,7 @@ describe('ControlPanel settings', () => {
     await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
     const [config, actions] = vi.mocked(base.onSave).mock.calls[0];
     expect(config.players).toBe(8);
-    expect(actions).toHaveLength(10);
+    expect(actions).toHaveLength(20);
   });
 
   it('blocks save when there are zero active actions', async () => {
@@ -64,6 +64,17 @@ describe('ControlPanel settings', () => {
     await user.type(players, '1');
     await user.click(screen.getByTestId('save-settings'));
     expect(screen.getByRole('alert')).toHaveTextContent(/jugadores/i);
+    expect(base.onSave).not.toHaveBeenCalled();
+  });
+
+  it('blocks save when the freeze duration exceeds the UI limit', async () => {
+    const user = userEvent.setup();
+    const base = props();
+    render(<ControlPanel {...base} />);
+    const freeze = screen.getByLabelText('Congelación (turnos efectivos)');
+    fireEvent.change(freeze, { target: { value: '11' } });
+    await user.click(screen.getByTestId('save-settings'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/congelación/i);
     expect(base.onSave).not.toHaveBeenCalled();
   });
 });
@@ -110,7 +121,7 @@ describe('ControlPanel action editor', () => {
     await user.click(screen.getByTestId('save-settings'));
     await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
     const actions = vi.mocked(base.onSave).mock.calls[0][1];
-    expect(actions).toHaveLength(11);
+    expect(actions).toHaveLength(21);
     expect(actions.at(-1)?.name).toBe('Nueva acción');
     expect(actions.at(-1)?.type).toBe('normal');
     expect(actions.at(-1)?.isFactory).toBe(false);
@@ -147,7 +158,7 @@ describe('ControlPanel action editor', () => {
     await user.click(screen.getByTestId('save-settings'));
     await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
     const actions = vi.mocked(base.onSave).mock.calls[0][1];
-    expect(actions).toHaveLength(10);
+    expect(actions).toHaveLength(20);
     expect(actions.every((action) => action.isFactory)).toBe(true);
   });
 
@@ -251,5 +262,94 @@ describe('ControlPanel action editor', () => {
     const actions = vi.mocked(base.onSave).mock.calls[0][1];
     expect(actions[0].id).toBe('todos-derecha');
     expect(actions[1].id).toBe('cambia-regalo');
+  });
+});
+
+describe('ControlPanel phases and weights', () => {
+  it('shows the phase toggle, freeze duration and weight totals', () => {
+    render(<ControlPanel {...props()} />);
+    expect(screen.getByTestId('toggle-phases')).toBeChecked();
+    expect(screen.getByLabelText('Congelación (turnos efectivos)')).toHaveValue(3);
+    expect(screen.getByTestId('discovery-total')).toHaveTextContent('100');
+    expect(screen.getByTestId('conquest-total')).toHaveTextContent('100');
+    expect(screen.queryByTestId('phases-off-warning')).not.toBeInTheDocument();
+  });
+
+  it('warns that disabling phases disables the collective opening', async () => {
+    const user = userEvent.setup();
+    render(<ControlPanel {...props()} />);
+    await user.click(screen.getByTestId('toggle-phases'));
+    expect(screen.getByTestId('toggle-phases')).not.toBeChecked();
+    expect(screen.getByTestId('phases-off-warning')).toHaveTextContent(
+      'apertura colectiva',
+    );
+  });
+
+  it('saves edited per-segment weights', async () => {
+    const user = userEvent.setup();
+    const base = props();
+    render(<ControlPanel {...base} />);
+    const input = screen.getByLabelText('Peso de descubrimiento de Cambia tu regalo');
+    await user.clear(input);
+    await user.type(input, '99');
+    await user.click(screen.getByTestId('save-settings'));
+    await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
+    const actions = vi.mocked(base.onSave).mock.calls[0][1];
+    expect(
+      actions.find((action) => action.id === 'cambia-regalo')?.weights.discovery,
+    ).toBe(99);
+  });
+
+  it('clamps typed weights to the 0..100 range before saving', async () => {
+    const user = userEvent.setup();
+    const base = props();
+    render(<ControlPanel {...base} />);
+    const input = screen.getByLabelText(
+      'Peso de descubrimiento de Cambia tu regalo',
+    );
+    await user.clear(input);
+    await user.type(input, '150');
+    expect(input).toHaveValue(100);
+    await user.click(screen.getByTestId('save-settings'));
+    await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
+    const actions = vi.mocked(base.onSave).mock.calls[0][1];
+    expect(
+      actions.find((action) => action.id === 'cambia-regalo')?.weights.discovery,
+    ).toBe(100);
+  });
+
+  it('blocks saving when an enabled phase has zero total weight', async () => {
+    const user = userEvent.setup();
+    const actions = createFactoryActions().map((action) => ({
+      ...action,
+      weights: { discovery: 0, conquest: 1 },
+    }));
+    const base = props({ actions });
+    render(<ControlPanel {...base} />);
+    await user.click(screen.getByTestId('save-settings'));
+    expect(screen.getByText(/descubrimiento no tiene acciones con peso/)).toBeInTheDocument();
+    expect(base.onSave).not.toHaveBeenCalled();
+  });
+
+  it('hides the weight editor and states the uniform fallback when phases are off', () => {
+    render(
+      <ControlPanel
+        {...props({ config: { ...DEFAULT_CONFIG, phasesEnabled: false } })}
+      />,
+    );
+    expect(
+      screen.getByText(/sorteo uniforme entre las acciones activas/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Peso de descubrimiento de Cambia tu regalo'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the fixed effect and locks the type of effect-bearing actions', () => {
+    render(<ControlPanel {...props()} />);
+    expect(screen.getByTestId('effect-congelado')).toHaveValue('Congela');
+    expect(screen.getByTestId('effect-duelo')).toHaveValue('Narrativa');
+    const row = screen.getByTestId('action-row-congelado');
+    expect(within(row).getByLabelText('Tipo')).toBeDisabled();
   });
 });

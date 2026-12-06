@@ -14,6 +14,20 @@ import {
   type MediaManifest,
 } from '../../src/resources/manifest';
 
+const V2_IMAGE_IDS = new Set([
+  'cambio-sentido',
+  'salta-siguiente',
+  'duelo',
+  'triple-cambio',
+  'publico-decide',
+  'terremoto',
+  'congelado',
+  'rompe-escudo',
+  'poder-decidir',
+  'efecto-domino',
+  'intercambia-otros',
+]);
+
 function manifest(patch: Partial<MediaManifest> = {}): MediaManifest {
   const actions = createFactoryActions().map((action) =>
     action.id === 'cambia-regalo'
@@ -46,6 +60,8 @@ function manifest(patch: Partial<MediaManifest> = {}): MediaManifest {
       finish: 'images/ui/final.webp',
     },
     music: { welcome: null, background: null, finish: null },
+    events: { lastRound: null, lastTurn: null, lastMinute: null },
+    finalStretch: [],
     intro: 'audio/intro.mp3',
     final: 'audio/final.mp3',
     spin: ['audio/spin/01.mp3'],
@@ -63,11 +79,18 @@ describe('manifest parsing', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it('accepts both version 1 and version 2', () => {
+    expect(parseManifest(manifest()).manifest.version).toBe(1);
+    expect(parseManifest(manifest({ version: 2 })).manifest.version).toBe(2);
+  });
+
   it('falls back to a playable manifest when the shape is invalid', () => {
     const result = parseManifest({ version: 1, actions: 'nope' });
     expect(result.error).toContain('no es válido');
-    expect(result.manifest.actions).toHaveLength(10);
+    expect(result.manifest.actions).toHaveLength(20);
+    expect(result.manifest.version).toBe(2);
     expect(result.manifest.intro).toBeNull();
+    expect(result.manifest.phases?.opening).toBeNull();
   });
 
   it('warns when factory declarations drift, without changing behavior', () => {
@@ -108,7 +131,7 @@ describe('manifest loading', () => {
     const fetchImpl = vi.fn(async () => new Response('nope', { status: 404 }));
     const result = await loadManifest(fetchImpl, '/');
     expect(result.error).toContain('404');
-    expect(result.manifest.actions).toHaveLength(10);
+    expect(result.manifest.actions).toHaveLength(20);
   });
 
   it('returns a fallback when fetch rejects', async () => {
@@ -121,6 +144,8 @@ describe('manifest loading', () => {
 
   it('fallback manifest declares no audio and no fabricated resources', () => {
     const fallback = createFallbackManifest();
+    expect(fallback.version).toBe(2);
+    expect(fallback.actions).toHaveLength(20);
     expect(fallback.intro).toBeNull();
     expect(fallback.final).toBeNull();
     expect(fallback.spin).toEqual([]);
@@ -135,7 +160,19 @@ describe('manifest loading', () => {
       background: null,
       finish: null,
     });
-    expect(fallback.sfx).toEqual({ spin: null, reveal: null, actions: {} });
+    expect(fallback.phases).toEqual({ opening: null });
+    expect(fallback.events).toEqual({
+      lastRound: null,
+      lastTurn: null,
+      lastMinute: null,
+    });
+    expect(fallback.finalStretch).toEqual([]);
+    expect(fallback.sfx).toEqual({
+      spin: null,
+      reveal: null,
+      opening: null,
+      actions: {},
+    });
     expect(fallback.actions.every((a) => a.audio === null)).toBe(true);
   });
 });
@@ -286,7 +323,9 @@ describe('shipped media pack', () => {
   it('parses the real manifest without errors or factory drift', () => {
     expect(shipped.error).toBeNull();
     expect(shipped.warnings).toEqual([]);
+    expect(shipped.manifest.version).toBe(2);
     expect(shipped.manifest.actions).toHaveLength(FACTORY_ACTION_IDS.length);
+    expect(shipped.manifest.actions).toHaveLength(20);
     for (const [index, factoryId] of FACTORY_ACTION_IDS.entries()) {
       const action = shipped.manifest.actions[index];
       expect(action?.id).toBe(factoryId);
@@ -294,14 +333,29 @@ describe('shipped media pack', () => {
     }
   });
 
-  it('maps every factory action to an existing alpha WebP image', () => {
+  it('renames only the visible Venganza action', () => {
+    const action = shipped.manifest.actions.find((a) => a.id === 'intercambia-otros');
+    expect(action?.name).toBe('Venganza');
+    expect(action?.type).toBe('normal');
+    expect(action?.image).toBe('images/actions/intercambia-otros.webp');
+  });
+
+  it('maps every factory action to an existing WebP image with the accepted format', () => {
     for (const action of shipped.manifest.actions) {
       expect(action.image).toMatch(/^images\/actions\/[a-z-]+\.webp$/);
       expect(action.image).not.toMatch(/\.svg$/);
       const info = readWebpInfo(readMedia(action.image as string));
-      expect(info.width).toBe(1448);
-      expect(info.height).toBe(1086);
-      expect(info.alpha).toBe(true);
+      if (V2_IMAGE_IDS.has(action.id)) {
+        // Accepted 3:2 lossy VP8 pack, displayed with object-fit: contain.
+        expect(info.width).toBe(1536);
+        expect(info.height).toBe(1024);
+        expect(info.alpha).not.toBe(true);
+      } else {
+        // Original 4:3 lossless WebP pack with alpha.
+        expect(info.width).toBe(1448);
+        expect(info.height).toBe(1086);
+        expect(info.alpha).toBe(true);
+      }
     }
   });
 
@@ -324,6 +378,12 @@ describe('shipped media pack', () => {
       expect(info.height).toBe(941);
     }
   });
+
+  it('declares the collective-opening narration', () => {
+    expect(shipped.manifest.phases?.opening).toBe(
+      'audio/events/apertura-colectiva.mp3',
+    );
+  });
 });
 
 const AUDIO_ROOT = join(MEDIA_ROOT, 'audio');
@@ -333,6 +393,11 @@ function audioRefs(manifest: MediaManifest): string[] {
   const refs = [
     manifest.intro,
     manifest.final,
+    manifest.phases?.opening ?? null,
+    manifest.events.lastRound,
+    manifest.events.lastTurn,
+    manifest.events.lastMinute,
+    ...manifest.finalStretch,
     ...manifest.spin,
     ...manifest.wait,
   ].filter((ref): ref is string => ref !== null);
@@ -352,9 +417,17 @@ function assertMp3(buffer: Buffer): void {
 }
 
 describe('shipped narration inventory', () => {
-  it('declares intro, final, 10 mains, 40 spin, 40 wait and 5 specific per action', () => {
+  it('declares intro, final, opening, events, final-stretch, 20 mains, 40 spin, 40 wait and 5 specific per action', () => {
     expect(shipped.manifest.intro).toBe('audio/intro.mp3');
     expect(shipped.manifest.final).toBe('audio/final.mp3');
+    expect(shipped.manifest.events).toEqual({
+      lastRound: 'audio/events/ultima-ronda.mp3',
+      lastTurn: 'audio/events/ultimo-turno.mp3',
+      lastMinute: 'audio/events/ultimo-minuto.mp3',
+    });
+    expect(shipped.manifest.finalStretch).toHaveLength(10);
+    expect(shipped.manifest.finalStretch[0]).toBe('audio/final-stretch/01.mp3');
+    expect(shipped.manifest.finalStretch[9]).toBe('audio/final-stretch/10.mp3');
     expect(shipped.manifest.spin).toHaveLength(40);
     expect(shipped.manifest.wait).toHaveLength(40);
     expect(shipped.manifest.spin[0]).toBe('audio/spin/01.mp3');
@@ -371,10 +444,10 @@ describe('shipped narration inventory', () => {
     }
   });
 
-  it('declares exactly 142 existing, non-empty MP3 files', () => {
+  it('declares exactly 216 existing, non-empty MP3 narration files', () => {
     const declared = audioRefs(shipped.manifest);
-    expect(declared).toHaveLength(142);
-    expect(new Set(declared).size).toBe(142);
+    expect(declared).toHaveLength(216);
+    expect(new Set(declared).size).toBe(216);
 
     for (const ref of declared) {
       expect(ref).toMatch(/^audio\/.+\.mp3$/);
@@ -387,8 +460,9 @@ describe('shipped narration inventory', () => {
   it('ships no undeclared narration files and no oversized entries', () => {
     const onDisk = (readdirSync(AUDIO_ROOT, { recursive: true }) as string[])
       .filter((entry) => entry.endsWith('.mp3'))
+      .filter((entry) => !entry.startsWith(`sfx${sep}`))
       .map((entry) => relative(MEDIA_ROOT, join(AUDIO_ROOT, entry)).split(sep).join('/'));
-    expect(onDisk).toHaveLength(142);
+    expect(onDisk).toHaveLength(216);
     expect([...onDisk].sort()).toEqual([...audioRefs(shipped.manifest)].sort());
 
     for (const ref of audioRefs(shipped.manifest)) {
@@ -397,7 +471,7 @@ describe('shipped narration inventory', () => {
     }
   });
 
-  it('declares the three music tracks and five sound effects', () => {
+  it('declares the three music tracks and six sound effects', () => {
     expect(shipped.manifest.music).toEqual({
       welcome: 'music/welcome.mp3',
       background: 'music/background.mp3',
@@ -406,6 +480,7 @@ describe('shipped narration inventory', () => {
     expect(shipped.manifest.sfx).toEqual({
       spin: 'sfx/spin.mp3',
       reveal: 'sfx/reveal.mp3',
+      opening: 'audio/sfx/attention.mp3',
       actions: {
         'bloquea-regalo': 'sfx/lock.mp3',
         'pierdes-turno': 'sfx/skip.mp3',
@@ -414,22 +489,23 @@ describe('shipped narration inventory', () => {
     });
   });
 
-  it('ships exactly the eight declared ambient files as non-empty MP3', () => {
+  it('ships exactly the nine declared non-narration files as non-empty MP3', () => {
     const musicRefs = Object.values(shipped.manifest.music).filter(
       (ref): ref is string => ref !== null,
     );
     const sfxRefs = [
       shipped.manifest.sfx.spin,
       shipped.manifest.sfx.reveal,
+      shipped.manifest.sfx.opening ?? null,
       ...Object.values(shipped.manifest.sfx.actions),
     ].filter((ref): ref is string => ref !== null);
     expect(musicRefs).toHaveLength(3);
-    expect(sfxRefs).toHaveLength(5);
+    expect(sfxRefs).toHaveLength(6);
 
     const declared = [...musicRefs, ...sfxRefs];
-    expect(new Set(declared).size).toBe(8);
+    expect(new Set(declared).size).toBe(9);
     for (const ref of declared) {
-      expect(ref).toMatch(/^(music|sfx)\/.+\.mp3$/);
+      expect(ref).toMatch(/^(music|sfx|audio\/sfx)\/.+\.mp3$/);
       const absolute = join(MEDIA_ROOT, ref);
       expect(existsSync(absolute)).toBe(true);
       assertMp3(readFileSync(absolute));
@@ -445,8 +521,26 @@ describe('shipped narration inventory', () => {
     }) as string[])
       .filter((entry) => entry.endsWith('.mp3'))
       .map((entry) => relative(MEDIA_ROOT, join(MEDIA_ROOT, 'sfx', entry)).split(sep).join('/'));
+    const openingSfxOnDisk = (readdirSync(join(MEDIA_ROOT, 'audio', 'sfx'), {
+      recursive: true,
+    }) as string[])
+      .filter((entry) => entry.endsWith('.mp3'))
+      .map((entry) =>
+        relative(MEDIA_ROOT, join(MEDIA_ROOT, 'audio', 'sfx', entry))
+          .split(sep)
+          .join('/'),
+      );
     expect([...musicOnDisk].sort()).toEqual([...musicRefs].sort());
-    expect([...sfxOnDisk].sort()).toEqual([...sfxRefs].sort());
+    expect([...sfxOnDisk].sort()).toEqual(
+      [
+        shipped.manifest.sfx.spin,
+        shipped.manifest.sfx.reveal,
+        ...Object.values(shipped.manifest.sfx.actions),
+      ]
+        .filter((ref): ref is string => ref !== null)
+        .sort(),
+    );
+    expect(openingSfxOnDisk).toEqual(['audio/sfx/attention.mp3']);
   });
 
   it('keeps the PWA precache configured to include the delivered MP3s', () => {

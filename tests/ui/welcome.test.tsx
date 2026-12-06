@@ -59,6 +59,42 @@ describe('WelcomeScreen', () => {
     expect(onStart).not.toHaveBeenCalled();
   });
 
+  it('warns about migrated phases-off settings without starting a game', async () => {
+    const user = userEvent.setup();
+    const onStart = vi.fn();
+    const onOpenSettings = vi.fn();
+    render(
+      <WelcomeScreen
+        {...props({
+          phasesOff: true,
+          migratedFromV1: true,
+          onStart,
+          onOpenSettings,
+        })}
+      />,
+    );
+    const notice = screen.getByTestId('phases-off-notice');
+    expect(notice).toHaveTextContent('desactivadas');
+    expect(notice).toHaveTextContent('migró desde la V1');
+    expect(notice).toHaveTextContent('no habrá apertura colectiva');
+    expect(onStart).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('phases-off-settings'));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('warns whenever phases are off, even without migration provenance', () => {
+    render(<WelcomeScreen {...props({ phasesOff: true })} />);
+    const notice = screen.getByTestId('phases-off-notice');
+    expect(notice).toHaveTextContent('no habrá apertura colectiva');
+    expect(notice).not.toHaveTextContent('migró desde la V1');
+  });
+
+  it('hides the phases-off notice when phases are enabled', () => {
+    render(<WelcomeScreen {...props({ phasesOff: false })} />);
+    expect(screen.queryByTestId('phases-off-notice')).not.toBeInTheDocument();
+  });
+
   it('renders the approved welcome artwork as a decorative background', () => {
     render(
       <WelcomeScreen

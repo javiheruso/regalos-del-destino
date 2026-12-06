@@ -14,6 +14,7 @@ import type {
 import {
   activeActions,
   createFactoryActions,
+  eligibleActions,
   type ActionDefinition,
 } from './domain/actions';
 import { validateActionsForStart } from './domain/actionEditing';
@@ -37,6 +38,7 @@ import {
   collectReferencedAssetIds,
   unreferencedAssetIds,
 } from './persistence/assetRefs';
+import { seedFactoryActionsForMigratedV1 } from './persistence/validation';
 import {
   createFallbackManifest,
   loadManifest,
@@ -48,6 +50,7 @@ import {
 import { newAssetId, validateMediaFile } from './app/mediaFile';
 import { useAssetUrls } from './app/useAssetUrls';
 import { useAudioDriver } from './app/useAudioDriver';
+import { useCourtesyTimer } from './app/useCourtesyTimer';
 import { useGameTimer } from './app/useGameTimer';
 import { useSnapshotPersistence } from './app/useSnapshotPersistence';
 import { useSettingsPersistence } from './app/useSettingsPersistence';
@@ -68,6 +71,8 @@ function actionForState(state: GameState): ActionDefinition | null {
       name: result.actionName,
       description: '',
       type: result.actionType,
+      effect: result.actionEffect,
+      weights: { discovery: 1, conquest: 1 },
       order: 0,
       active: true,
       isFactory: false,
@@ -136,6 +141,7 @@ export function App({
   const [storageError, setStorageError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [snapshotOffer, setSnapshotOffer] = useState<GameSnapshot | null>(null);
+  const [migratedFromV1, setMigratedFromV1] = useState(false);
 
   const { urls: assetUrls, refresh: refreshAssets, error: assetError } =
     useAssetUrls(repository);
@@ -144,10 +150,10 @@ export function App({
     let cancelled = false;
     async function boot() {
       try {
-        const [manifestResult, storedConfig, storedActions, snapshot] =
+        const [manifestResult, storedSettings, storedActions, snapshot] =
           await Promise.all([
             loadManifest(fetch, BASE_URL),
-            repository.loadSettings(),
+            repository.loadSettingsWithMeta(),
             repository.loadActions(),
             repository.loadSnapshot(),
           ]);
@@ -157,8 +163,24 @@ export function App({
         if (manifestResult.warnings.length > 0) {
           console.warn('[manifest]', manifestResult.warnings.join(' '));
         }
-        setConfig(storedConfig ?? DEFAULT_CONFIG);
-        setActions(storedActions ?? createFactoryActions());
+        const migratedSettings = storedSettings?.migratedFromV1 ?? false;
+        const nextConfig = storedSettings?.config ?? DEFAULT_CONFIG;
+        let nextActions: ActionDefinition[];
+        if (storedActions) {
+          // V1 action records are migrated in memory; the next save writes v2.
+          nextActions = storedActions;
+        } else if (migratedSettings) {
+          // V1 settings but no actions record: keep the original ten active so
+          // the uniform draw pool does not silently grow (decision A8).
+          nextActions = seedFactoryActionsForMigratedV1();
+          await repository.saveActions(nextActions);
+        } else {
+          nextActions = createFactoryActions();
+        }
+        if (cancelled) return;
+        setConfig(nextConfig);
+        setActions(nextActions);
+        setMigratedFromV1(migratedSettings);
         if (isRecoverableSnapshot(snapshot)) setSnapshotOffer(snapshot);
         setReady(true);
       } catch (error) {
@@ -194,6 +216,7 @@ export function App({
     enabled: ready && snapshotOffer === null,
   });
   useGameTimer(state, dispatch, ready && snapshotOffer === null);
+  useCourtesyTimer(state, dispatch, ready && snapshotOffer === null);
   useSnapshotPersistence({
     repository,
     presenter,
@@ -243,19 +266,20 @@ export function App({
         assetUrls,
       )
     : null;
-  const rollerItems = useMemo(
-    () =>
-      activeActions(state.actions).map((action) => ({
-        id: action.id,
-        name: action.name,
-        imageUrl: resolveMediaUrl(
-          BASE_URL,
-          resolveActionMedia(action, manifest).image,
-          assetUrls,
-        ),
-      })),
-    [state.actions, manifest, assetUrls],
-  );
+  const rollerItems = useMemo(() => {
+    const source = state.config.phasesEnabled
+      ? eligibleActions(state.actions, state.segment)
+      : activeActions(state.actions);
+    return source.map((action) => ({
+      id: action.id,
+      name: action.name,
+      imageUrl: resolveMediaUrl(
+        BASE_URL,
+        resolveActionMedia(action, manifest).image,
+        assetUrls,
+      ),
+    }));
+  }, [state.actions, state.segment, state.config.phasesEnabled, manifest, assetUrls]);
 
   // Preload the action artwork and UI backgrounds so a spin or screen change
   // never waits on a first decode. The browser deduplicates these requests.
@@ -279,7 +303,7 @@ export function App({
   }, [preloadKey]);
 
   const configErrors = validateConfig(config).errors;
-  const actionErrors = validateActionsForStart(actions).errors;
+  const actionErrors = validateActionsForStart(actions, config).errors;
   const startErrors = [...configErrors, ...actionErrors];
 
   function handleStart() {
@@ -302,7 +326,20 @@ export function App({
       dispatch({ type: 'INTRO_COMPLETE' });
     } else if (state.phase === 'narrating-main') {
       dispatch({ type: 'MAIN_NARRATION_ENDED', turnToken: state.turnToken });
+    } else if (state.phase === 'collective-opening') {
+      handleOpeningEnded();
     }
+  }
+
+  function handleOpeningEnded() {
+    // Cancel the opening narration (natural end already resolved it) and let the
+    // reducer move into conquest and resume the timer/background music.
+    presenter.cancelTurn();
+    dispatch({ type: 'COLLECTIVE_OPENING_ENDED' });
+  }
+
+  function handleBreakFreeze(breakFreeze: boolean) {
+    dispatch({ type: 'ADVANCE_TURN', breakFreeze });
   }
 
   async function handleReactivateAudio() {
@@ -337,6 +374,10 @@ export function App({
     setConfig(nextConfig);
     setActions(nextActions);
     setStorageError(null);
+    // Once settings are saved explicitly they are a v2 record: the migration
+    // provenance no longer applies, but the phases-off warning still shows when
+    // the toggle stayed off.
+    setMigratedFromV1(false);
     setSettingsOpen(false);
     // Assets referenced by the live game or the selected result must survive.
     const referenced = collectReferencedAssetIds(nextActions, [
@@ -451,6 +492,8 @@ export function App({
             config={config}
             actions={actions}
             errors={startErrors}
+            phasesOff={!config.phasesEnabled}
+            migratedFromV1={migratedFromV1}
             onStart={handleStart}
             onOpenSettings={() => setSettingsOpen(true)}
             backgroundUrl={uiMedia.welcome}
@@ -468,6 +511,8 @@ export function App({
             storageError={displayedStorageError}
             onSpin={handleSpin}
             onAdvance={() => dispatch({ type: 'ADVANCE_TURN' })}
+            onOpeningEnded={handleOpeningEnded}
+            onBreakFreeze={handleBreakFreeze}
             onPause={() => dispatch({ type: 'PAUSE' })}
             onResume={() => dispatch({ type: 'RESUME' })}
             onAbandon={() => void handleAbandon()}
@@ -502,10 +547,15 @@ export function App({
       {snapshotOffer ? (
         <RecoveryDialog
           round={snapshotOffer.state.round}
-          player={snapshotOffer.state.player}
           players={snapshotOffer.state.config.players}
           confirmedTurns={snapshotOffer.state.confirmedTurns}
           savedAt={snapshotOffer.savedAt}
+          segment={
+            snapshotOffer.state.config.phasesEnabled
+              ? snapshotOffer.state.segment
+              : null
+          }
+          freezeRemaining={snapshotOffer.state.activeFreeze?.remaining ?? null}
           onResume={handleRecover}
           onDiscard={() => void handleDiscard()}
         />

@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import type { ActionDefinition, ActionType } from '../../domain/actions';
+import { isEffectBearingFactory } from '../../domain/actions';
 import {
   addCustomAction,
   deleteAction,
+  EFFECT_LABELS,
   moveAction,
   restoreFactoryDefaults,
   updateAction,
@@ -90,7 +92,7 @@ export function ControlPanel({
 
   async function handleSave() {
     const configCheck = validateConfig(draftConfig);
-    const actionCheck = validateActionsForStart(draftActions);
+    const actionCheck = validateActionsForStart(draftActions, draftConfig);
     const nextErrors = [...configCheck.errors, ...actionCheck.errors];
     if (nextErrors.length > 0) {
       setErrors(nextErrors);
@@ -131,6 +133,26 @@ export function ControlPanel({
   function audioFor(action: ActionDefinition): string | null {
     const media = resolveActionMedia(action, manifest);
     return resolveMediaUrl(baseUrl, media.audio, assetUrls);
+  }
+
+  const activeDrafts = draftActions.filter((action) => action.active);
+  const discoveryTotal = activeDrafts.reduce(
+    (total, action) => total + (action.weights?.discovery ?? 0),
+    0,
+  );
+  const conquestTotal = activeDrafts.reduce(
+    (total, action) => total + (action.weights?.conquest ?? 0),
+    0,
+  );
+
+  function patchWeights(
+    action: ActionDefinition,
+    segment: 'discovery' | 'conquest',
+    value: number,
+  ) {
+    patchAction(action.id, {
+      weights: { ...action.weights, [segment]: value },
+    });
   }
 
   return (
@@ -184,6 +206,104 @@ export function ControlPanel({
               </select>
             </label>
           </div>
+        </section>
+
+        <section className="panel-section">
+          <h3>Fases</h3>
+          <div className="field-grid">
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={draftConfig.phasesEnabled}
+                onChange={(event) =>
+                  patchConfig({ phasesEnabled: event.target.checked })
+                }
+                data-testid="toggle-phases"
+              />
+              Activar fases (descubrimiento y conquista)
+            </label>
+            <label>
+              Congelación (turnos efectivos)
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={draftConfig.freezeTurns}
+                onChange={(event) =>
+                  patchConfig({ freezeTurns: Number(event.target.value) })
+                }
+              />
+            </label>
+          </div>
+          {!draftConfig.phasesEnabled ? (
+            <p
+              className="alert alert--warning"
+              role="status"
+              data-testid="phases-off-warning"
+            >
+              Con las fases desactivadas no se producirá la apertura colectiva
+              al 40%.
+            </p>
+          ) : null}
+          {draftConfig.phasesEnabled ? (
+            <>
+              <p className="muted">
+                Reparto fijo 40% descubrimiento / 60% conquista. Los pesos son
+                relativos; se normalizan sobre las acciones activas con peso.
+              </p>
+              <div className="weights">
+                <div className="weights__head">
+                  <span>Acción</span>
+                  <span>Descubrimiento</span>
+                  <span>Conquista</span>
+                </div>
+                {draftActions.map((action) => (
+                  <div className="weights__row" key={action.id}>
+                    <span className="weights__name">{action.name}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={action.weights?.discovery ?? 0}
+                      disabled={!action.active}
+                      onChange={(event) =>
+                        patchWeights(
+                          action,
+                          'discovery',
+                          Number(event.target.value),
+                        )
+                      }
+                      aria-label={`Peso de descubrimiento de ${action.name}`}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={action.weights?.conquest ?? 0}
+                      disabled={!action.active}
+                      onChange={(event) =>
+                        patchWeights(
+                          action,
+                          'conquest',
+                          Number(event.target.value),
+                        )
+                      }
+                      aria-label={`Peso de conquista de ${action.name}`}
+                    />
+                  </div>
+                ))}
+                <div className="weights__totals">
+                  <span>Totales</span>
+                  <strong data-testid="discovery-total">{discoveryTotal}</strong>
+                  <strong data-testid="conquest-total">{conquestTotal}</strong>
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className="muted">
+              Se usará un sorteo uniforme entre las acciones activas.
+            </p>
+          )}
         </section>
 
         <section className="panel-section">
@@ -330,9 +450,19 @@ export function ControlPanel({
                       />
                     </label>
                     <label>
+                      Efecto
+                      <input
+                        type="text"
+                        readOnly
+                        value={EFFECT_LABELS[action.effect]}
+                        data-testid={`effect-${action.id}`}
+                      />
+                    </label>
+                    <label>
                       Tipo
                       <select
                         value={action.type}
+                        disabled={isEffectBearingFactory(action)}
                         onChange={(event) =>
                           patchAction(action.id, {
                             type: event.target.value as ActionType,

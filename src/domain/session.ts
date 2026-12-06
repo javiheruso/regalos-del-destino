@@ -8,6 +8,10 @@ export interface CommentToggles {
   generic: boolean;
 }
 
+/** Inclusive bounds for the freeze duration; mirrors the control-panel input. */
+export const MIN_FREEZE_TURNS = 1;
+export const MAX_FREEZE_TURNS = 10;
+
 export interface SessionConfig {
   players: number;
   rounds: number;
@@ -23,6 +27,10 @@ export interface SessionConfig {
   voiceVolume: number;
   musicVolume: number;
   sfxVolume: number;
+  /** Enables the discovery/conquest split and the collective opening. */
+  phasesEnabled: boolean;
+  /** Freeze duration in effective turns (not spin attempts). */
+  freezeTurns: number;
 }
 
 export const DEFAULT_CONFIG: SessionConfig = {
@@ -37,9 +45,23 @@ export const DEFAULT_CONFIG: SessionConfig = {
   voiceVolume: 1,
   musicVolume: 0.25,
   sfxVolume: 0.45,
+  phasesEnabled: true,
+  freezeTurns: 3,
 };
 
-/** Phases that consume real active time (intro and pause are excluded). */
+/** Conservative defaults for settings migrated from a V1 record. */
+export const MIGRATED_V1_CONFIG_DEFAULTS: Pick<
+  SessionConfig,
+  'phasesEnabled' | 'freezeTurns'
+> = {
+  phasesEnabled: false,
+  freezeTurns: 3,
+};
+
+/**
+ * Phases that consume real active time (intro, pause and the collective
+ * opening are excluded). The collective opening pauses the timer.
+ */
 export type TimedPhase =
   | 'awaiting-spin'
   | 'spinning'
@@ -91,8 +113,9 @@ export function initialPosition(): TurnPosition {
 }
 
 /**
- * Confirms one turn. Only "SIGUIENTE JUGADOR" calls this; a repeated spin does
- * not change any counter. The caller decides whether the game finishes.
+ * Confirms one turn in the legacy linear order. Kept for V1 compatibility and
+ * simple round math; the V2 reducer uses `turnOrder.ts` for direction, skip and
+ * per-player accounting.
  */
 export function advancePosition(
   config: SessionConfig,
@@ -155,6 +178,16 @@ export function validateConfig(config: SessionConfig): ConfigValidation {
   }
   if (config.sfxVolume < 0 || config.sfxVolume > 1) {
     errors.push('El volumen de efectos debe estar entre 0 y 1.');
+  }
+  if (
+    !Number.isInteger(config.freezeTurns) ||
+    config.freezeTurns < MIN_FREEZE_TURNS ||
+    config.freezeTurns > MAX_FREEZE_TURNS
+  ) {
+    errors.push('La congelación debe ser un entero entre 1 y 10 turnos efectivos.');
+  }
+  if (typeof config.phasesEnabled !== 'boolean') {
+    errors.push('La opción de fases no es válida.');
   }
   return { valid: errors.length === 0, errors };
 }

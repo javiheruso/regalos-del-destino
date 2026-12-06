@@ -6,12 +6,14 @@ import {
   StorageUnavailableError,
   type GameRepository,
   type GameSnapshot,
+  type LoadedSettings,
   type StoredAsset,
 } from './types';
 import {
   parseStoredActions,
   parseStoredAsset,
   parseStoredSettings,
+  parseStoredSettingsDetailed,
   parseStoredSnapshot,
   wrapStored,
   type StoredEnvelope,
@@ -70,6 +72,20 @@ export class IndexedDbGameRepository implements GameRepository {
     return this.guard(async () => {
       const db = await this.getDb();
       return parseStoredSettings(await db.get('settings', SETTINGS_KEY));
+    });
+  }
+
+  async loadSettingsWithMeta(): Promise<LoadedSettings | null> {
+    return this.guard(async () => {
+      const db = await this.getDb();
+      const result = parseStoredSettingsDetailed(
+        await db.get('settings', SETTINGS_KEY),
+      );
+      if (!result.config) return null;
+      return {
+        config: result.config,
+        migratedFromV1: result.migratedFromV1,
+      };
     });
   }
 

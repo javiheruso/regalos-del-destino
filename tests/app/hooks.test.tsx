@@ -6,7 +6,10 @@ import { createFactoryActions } from '../../src/domain/actions';
 import { DEFAULT_CONFIG, type SessionConfig } from '../../src/domain/session';
 import { createInitialState } from '../../src/engine/reducer';
 import type { GameEvent, GameState } from '../../src/engine/types';
-import { useAudioDriver } from '../../src/app/useAudioDriver';
+import {
+  OPENING_ATTENTION_DELAY_MS,
+  useAudioDriver,
+} from '../../src/app/useAudioDriver';
 import { useGameTimer } from '../../src/app/useGameTimer';
 import { useSettingsPersistence } from '../../src/app/useSettingsPersistence';
 import { useSnapshotPersistence } from '../../src/app/useSnapshotPersistence';
@@ -44,6 +47,7 @@ function directorDouble(): AmbientDirector {
     updateMedia: vi.fn(),
     updateConfig: vi.fn(),
     setScene: vi.fn(),
+    setMusicSilenced: vi.fn(),
     setPaused: vi.fn(),
     setDucked: vi.fn(),
     stopAll: vi.fn(),
@@ -248,6 +252,8 @@ function audioPresenterDouble(): AudioPresenter {
     getActiveRunId: vi.fn(() => 1),
     scheduleWaiting: vi.fn(async () => undefined),
     playFinal: vi.fn(async () => 'missing' as const),
+    playPhaseOpening: vi.fn(async () => 'missing' as const),
+    playEventWarning: vi.fn(async () => 'missing' as const),
   } as unknown as AudioPresenter;
 }
 
@@ -259,6 +265,7 @@ function spinningState(): GameState {
       actionId: 'cambia-regalo',
       actionName: 'Cambia tu regalo',
       actionType: 'normal',
+      actionEffect: 'none',
       image: null,
       audio: null,
       specific: [],
@@ -345,6 +352,8 @@ describe('useAudioDriver blocked-primary continuity', () => {
       playSpinComment: vi.fn(),
       getActiveRunId: vi.fn(() => 1),
       scheduleWaiting: vi.fn(async () => undefined),
+      playPhaseOpening: vi.fn(async () => 'missing' as const),
+      playEventWarning: vi.fn(async () => 'missing' as const),
       ...overrides,
     } as unknown as AudioPresenter;
   }
@@ -396,6 +405,7 @@ describe('useAudioDriver blocked-primary continuity', () => {
         actionId: 'cambia-regalo',
         actionName: 'Cambia tu regalo',
         actionType: 'normal',
+        actionEffect: 'none',
         image: null,
         audio: null,
         specific: [],
@@ -439,6 +449,7 @@ describe('useAudioDriver ambient scenes and effects', () => {
       updateMedia: vi.fn(),
       updateConfig: vi.fn(),
       setScene,
+      setMusicSilenced: vi.fn(),
       setPaused,
       setDucked: vi.fn(),
       stopAll,
@@ -453,6 +464,7 @@ describe('useAudioDriver ambient scenes and effects', () => {
       actionId,
       actionName: 'Acción',
       actionType: 'normal' as const,
+      actionEffect: 'none' as const,
       image: null,
       audio: null,
       specific: [],
@@ -550,5 +562,169 @@ describe('useAudioDriver ambient scenes and effects', () => {
     });
     rerender({ state: { ...base, phase: 'executing-action' } });
     expect(playSfx).toHaveBeenCalledTimes(3);
+  });
+});
+
+
+describe('useAudioDriver collective opening', () => {
+  type Outcome = 'started' | 'missing' | 'blocked' | 'error' | 'stopped';
+
+  function openingPresenter(
+    playPhaseOpening: () => Promise<Outcome>,
+  ): AudioPresenter {
+    return {
+      updateMedia: vi.fn(),
+      updateConfig: vi.fn(),
+      pause: vi.fn(),
+      cancelTurn: vi.fn(),
+      resetCursors: vi.fn(),
+      beginTurn: vi.fn(() => 1),
+      playSpinComment: vi.fn(),
+      getActiveRunId: vi.fn(() => 1),
+      scheduleWaiting: vi.fn(async () => undefined),
+      playPhaseOpening,
+      playEventWarning: vi.fn(async () => 'missing' as const),
+    } as unknown as AudioPresenter;
+  }
+
+  function openingState(restored: boolean, paused = false): GameState {
+    return {
+      ...createInitialState(),
+      phase: 'collective-opening',
+      segment: 'discovery',
+      pendingSegment: 'conquest',
+      openingDone: false,
+      openingRestored: restored,
+      paused,
+      turnToken: 7,
+    };
+  }
+
+  function renderOpening(
+    state: GameState,
+    presenter: AudioPresenter,
+    director = directorDouble(),
+    dispatch = vi.fn<(event: GameEvent) => void>(),
+  ) {
+    const rendered = renderHook(
+      ({ next }: { next: GameState }) =>
+        useAudioDriver({
+          presenter,
+          director,
+          state: next,
+          dispatch,
+          manifest: createFallbackManifest(),
+          baseUrl: '/',
+          assetUrls: {},
+          enabled: true,
+        }),
+      { initialProps: { next: state } },
+    );
+    return { ...rendered, dispatch, director };
+  }
+
+  it('plays the attention cue, waits one second, then the opening narration', async () => {
+    vi.useFakeTimers();
+    const playPhaseOpening = vi.fn(async () => 'missing' as const);
+    const presenter = openingPresenter(playPhaseOpening);
+    const playSfx = vi.fn();
+    const director = { ...directorDouble(), playSfx } as unknown as AmbientDirector;
+
+    const { dispatch } = renderOpening(openingState(false), presenter, director);
+
+    // The alarm is immediate; the narration waits for the gap.
+    expect(playSfx).toHaveBeenCalledWith('opening', undefined);
+    expect(playPhaseOpening).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OPENING_ATTENTION_DELAY_MS - 1);
+    });
+    expect(playPhaseOpening).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(playPhaseOpening).toHaveBeenCalledTimes(1);
+    expect(playSfx.mock.invocationCallOrder[0]).toBeLessThan(
+      playPhaseOpening.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
+    );
+    // Audio completion never advances the game on its own.
+    expect(dispatch).not.toHaveBeenCalledWith({
+      type: 'COLLECTIVE_OPENING_ENDED',
+    });
+    vi.useRealTimers();
+  });
+
+  it('keeps the panel after a missing narration instead of auto-confirming', async () => {
+    vi.useFakeTimers();
+    const playPhaseOpening = vi.fn(async () => 'missing' as const);
+    const { dispatch } = renderOpening(
+      openingState(false),
+      openingPresenter(playPhaseOpening),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OPENING_ATTENTION_DELAY_MS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(playPhaseOpening).toHaveBeenCalledTimes(1);
+    expect(dispatch).not.toHaveBeenCalledWith({
+      type: 'COLLECTIVE_OPENING_ENDED',
+    });
+    vi.useRealTimers();
+  });
+
+  it('announces a blocked narration but still waits for explicit confirmation', async () => {
+    vi.useFakeTimers();
+    const playPhaseOpening = vi.fn(async () => 'blocked' as const);
+    const { dispatch } = renderOpening(
+      openingState(false),
+      openingPresenter(playPhaseOpening),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OPENING_ATTENTION_DELAY_MS);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'AUDIO_BLOCKED' }),
+    );
+    expect(dispatch).not.toHaveBeenCalledWith({
+      type: 'COLLECTIVE_OPENING_ENDED',
+    });
+    vi.useRealTimers();
+  });
+
+  it('does not auto-play a restored opening narration or alarm', async () => {
+    vi.useFakeTimers();
+    const playPhaseOpening = vi.fn(async () => 'missing' as const);
+    const playSfx = vi.fn();
+    const director = { ...directorDouble(), playSfx } as unknown as AmbientDirector;
+    const presenter = openingPresenter(playPhaseOpening);
+    renderOpening(openingState(true, true), presenter, director);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OPENING_ATTENTION_DELAY_MS * 2);
+    });
+    expect(playPhaseOpening).not.toHaveBeenCalled();
+    expect(playSfx).not.toHaveBeenCalledWith('opening', undefined);
+    vi.useRealTimers();
+  });
+
+  it('cancels the pending narration when the phase changes before the gap', async () => {
+    vi.useFakeTimers();
+    const playPhaseOpening = vi.fn(async () => 'missing' as const);
+    const presenter = openingPresenter(playPhaseOpening);
+    const { rerender } = renderOpening(openingState(false), presenter);
+
+    rerender({ next: { ...openingState(false), phase: 'awaiting-spin' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OPENING_ATTENTION_DELAY_MS * 2);
+    });
+    expect(playPhaseOpening).not.toHaveBeenCalled();
+    expect(presenter.cancelTurn).toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });

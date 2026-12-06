@@ -16,13 +16,22 @@ Run lint, typecheck, tests, build, and `git diff --check` after changes.
 ## Boundaries
 
 - Frontend only: no backend, accounts, sync, payments, betting, themed packs,
-  weighted probabilities, gift/totem tracking, or undo. The authorized ambient
-  music and eight sound effects are the only non-narration audio; do not add
-  more music or SFX.
+  gift/totem tracking, or undo. Weighted action selection is allowed only through
+  the two configured phases (discovery/conquest) and is never shown during play.
+  The authorized three music tracks and six sound effects (nine non-narration
+  files) are the only non-narration audio; in particular `audio/sfx/attention.mp3`
+  is the only authorized opening cue. Do not add more music or SFX.
+- The authorized narration contract is 216 files: the existing packs plus the
+  final-stretch `events` warnings (3), the `finalStretch` comments (10) and the
+  replacement `audio/final.mp3`. These are narration only; keep the nine
+  non-narration files unchanged.
+- The app never tracks gift identity, open/closed state, ownership, or totem
+  possession. `congelado`/`rompe-escudo` drive only a single global freeze
+  counter measured in effective turns; it has no target gift or player.
 - Keep layers separated: `domain`/`engine` are pure; only `persistence`,
   `resources`, `audio`, `ui`, and `app` touch browser APIs/React.
-- Factory action IDs are frozen. Behavior follows the explicit `type`, never the
-  editable name or list position.
+- Factory action IDs are frozen. Behavior follows the explicit `type` and
+  `effect`, never the editable name or list position.
 - Resolve media through `BASE_URL` and the typed manifest; never infer behavior
   from filenames.
 - No fabricated audio or placeholder binaries that look like real narration.

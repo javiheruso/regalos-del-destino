@@ -58,6 +58,7 @@ describe('App recovery', () => {
         actionId: 'cambia-regalo',
         actionName: 'Cambia tu regalo',
         actionType: 'normal' as const,
+        actionEffect: 'none' as const,
         image: null,
         audio: null,
         specific: [],

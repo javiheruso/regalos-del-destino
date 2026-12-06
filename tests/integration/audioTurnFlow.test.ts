@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AudioPresenter } from '../../src/audio/presenter';
-import { createFactoryActions, type ActionDefinition } from '../../src/domain/actions';
+import { createFactoryActions, ORIGINAL_FACTORY_ACTION_IDS, type ActionDefinition } from '../../src/domain/actions';
 import { DEFAULT_CONFIG, type SessionConfig } from '../../src/domain/session';
 import { createInitialState, gameReducer } from '../../src/engine/reducer';
 import type { GameEvent, GameState } from '../../src/engine/types';
@@ -18,11 +18,17 @@ const shipped: MediaManifest = parseManifest(
   ),
 ).manifest;
 
+const legacyActions = () =>
+  createFactoryActions().filter((action) =>
+    (ORIGINAL_FACTORY_ACTION_IDS as readonly string[]).includes(action.id),
+  );
+
 const cambia = createFactoryActions()[0] as ActionDefinition;
 
 function config(patch: Partial<SessionConfig> = {}): SessionConfig {
   return {
     ...DEFAULT_CONFIG,
+    phasesEnabled: false,
     players: 2,
     rounds: 1,
     specificDelayMs: 0,
@@ -62,7 +68,7 @@ describe('shipped narration turn flow', () => {
   it('plays spin → main → specific → wait, then cancels on the next player', async () => {
     const { voice, scheduler, presenter, dispatch, getState, session } = setup();
 
-    dispatch({ type: 'START_GAME', config: session, actions: createFactoryActions() });
+    dispatch({ type: 'START_GAME', config: session, actions: legacyActions() });
     dispatch({ type: 'INTRO_COMPLETE' });
 
     // Spin: the first shipped spin comment starts with the animation.
@@ -126,7 +132,7 @@ describe('shipped narration turn flow', () => {
 
   it('reaches finished and plays the final narration for the closing turn', async () => {
     const { voice, presenter, dispatch, getState, session } = setup();
-    dispatch({ type: 'START_GAME', config: session, actions: createFactoryActions() });
+    dispatch({ type: 'START_GAME', config: session, actions: legacyActions() });
     dispatch({ type: 'INTRO_COMPLETE' });
 
     for (let turn = 1; turn <= 2; turn += 1) {
@@ -138,7 +144,7 @@ describe('shipped narration turn flow', () => {
       voice.resolveLast('ended');
       await main;
       dispatch({ type: 'MAIN_NARRATION_ENDED', turnToken: token });
-      dispatch({ type: 'ADVANCE_TURN' });
+      dispatch({ type: 'ADVANCE_TURN', automatic: true });
     }
 
     expect(getState().phase).toBe('finished');

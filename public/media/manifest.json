@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "actions": [
     {
       "id": "cambia-regalo",
@@ -108,7 +108,7 @@
     },
     {
       "id": "intercambia-otros",
-      "name": "Intercambia los regalos de otras dos personas",
+      "name": "Venganza",
       "type": "normal",
       "order": 7,
       "image": "images/actions/intercambia-otros.webp",
@@ -149,6 +149,156 @@
         "audio/specific/pierdes-turno/03.mp3",
         "audio/specific/pierdes-turno/04.mp3",
         "audio/specific/pierdes-turno/05.mp3"
+      ]
+    },
+    {
+      "id": "cambio-sentido",
+      "name": "Cambio de sentido",
+      "type": "normal",
+      "order": 10,
+      "image": "images/actions/cambio-sentido.webp",
+      "audio": "audio/actions/cambio-sentido.mp3",
+      "specific": [
+        "audio/specific/cambio-sentido/01.mp3",
+        "audio/specific/cambio-sentido/02.mp3",
+        "audio/specific/cambio-sentido/03.mp3",
+        "audio/specific/cambio-sentido/04.mp3",
+        "audio/specific/cambio-sentido/05.mp3"
+      ]
+    },
+    {
+      "id": "salta-siguiente",
+      "name": "Salta al siguiente",
+      "type": "normal",
+      "order": 11,
+      "image": "images/actions/salta-siguiente.webp",
+      "audio": "audio/actions/salta-siguiente.mp3",
+      "specific": [
+        "audio/specific/salta-siguiente/01.mp3",
+        "audio/specific/salta-siguiente/02.mp3",
+        "audio/specific/salta-siguiente/03.mp3",
+        "audio/specific/salta-siguiente/04.mp3",
+        "audio/specific/salta-siguiente/05.mp3"
+      ]
+    },
+    {
+      "id": "duelo",
+      "name": "Duelo",
+      "type": "normal",
+      "order": 12,
+      "image": "images/actions/duelo.webp",
+      "audio": "audio/actions/duelo.mp3",
+      "specific": [
+        "audio/specific/duelo/01.mp3",
+        "audio/specific/duelo/02.mp3",
+        "audio/specific/duelo/03.mp3",
+        "audio/specific/duelo/04.mp3",
+        "audio/specific/duelo/05.mp3"
+      ]
+    },
+    {
+      "id": "triple-cambio",
+      "name": "Triple cambio",
+      "type": "normal",
+      "order": 13,
+      "image": "images/actions/triple-cambio.webp",
+      "audio": "audio/actions/triple-cambio.mp3",
+      "specific": [
+        "audio/specific/triple-cambio/01.mp3",
+        "audio/specific/triple-cambio/02.mp3",
+        "audio/specific/triple-cambio/03.mp3",
+        "audio/specific/triple-cambio/04.mp3",
+        "audio/specific/triple-cambio/05.mp3"
+      ]
+    },
+    {
+      "id": "publico-decide",
+      "name": "El público decide",
+      "type": "normal",
+      "order": 14,
+      "image": "images/actions/publico-decide.webp",
+      "audio": "audio/actions/publico-decide.mp3",
+      "specific": [
+        "audio/specific/publico-decide/01.mp3",
+        "audio/specific/publico-decide/02.mp3",
+        "audio/specific/publico-decide/03.mp3",
+        "audio/specific/publico-decide/04.mp3",
+        "audio/specific/publico-decide/05.mp3"
+      ]
+    },
+    {
+      "id": "terremoto",
+      "name": "Terremoto",
+      "type": "normal",
+      "order": 15,
+      "image": "images/actions/terremoto.webp",
+      "audio": "audio/actions/terremoto.mp3",
+      "specific": [
+        "audio/specific/terremoto/01.mp3",
+        "audio/specific/terremoto/02.mp3",
+        "audio/specific/terremoto/03.mp3",
+        "audio/specific/terremoto/04.mp3",
+        "audio/specific/terremoto/05.mp3"
+      ]
+    },
+    {
+      "id": "congelado",
+      "name": "Congelado",
+      "type": "normal",
+      "order": 16,
+      "image": "images/actions/congelado.webp",
+      "audio": "audio/actions/congelado.mp3",
+      "specific": [
+        "audio/specific/congelado/01.mp3",
+        "audio/specific/congelado/02.mp3",
+        "audio/specific/congelado/03.mp3",
+        "audio/specific/congelado/04.mp3",
+        "audio/specific/congelado/05.mp3"
+      ]
+    },
+    {
+      "id": "rompe-escudo",
+      "name": "Rompe el escudo",
+      "type": "normal",
+      "order": 17,
+      "image": "images/actions/rompe-escudo.webp",
+      "audio": "audio/actions/rompe-escudo.mp3",
+      "specific": [
+        "audio/specific/rompe-escudo/01.mp3",
+        "audio/specific/rompe-escudo/02.mp3",
+        "audio/specific/rompe-escudo/03.mp3",
+        "audio/specific/rompe-escudo/04.mp3",
+        "audio/specific/rompe-escudo/05.mp3"
+      ]
+    },
+    {
+      "id": "poder-decidir",
+      "name": "El poder de decidir",
+      "type": "normal",
+      "order": 18,
+      "image": "images/actions/poder-decidir.webp",
+      "audio": "audio/actions/poder-decidir.mp3",
+      "specific": [
+        "audio/specific/poder-decidir/01.mp3",
+        "audio/specific/poder-decidir/02.mp3",
+        "audio/specific/poder-decidir/03.mp3",
+        "audio/specific/poder-decidir/04.mp3",
+        "audio/specific/poder-decidir/05.mp3"
+      ]
+    },
+    {
+      "id": "efecto-domino",
+      "name": "Efecto dominó",
+      "type": "normal",
+      "order": 19,
+      "image": "images/actions/efecto-domino.webp",
+      "audio": "audio/actions/efecto-domino.mp3",
+      "specific": [
+        "audio/specific/efecto-domino/01.mp3",
+        "audio/specific/efecto-domino/02.mp3",
+        "audio/specific/efecto-domino/03.mp3",
+        "audio/specific/efecto-domino/04.mp3",
+        "audio/specific/efecto-domino/05.mp3"
       ]
     }
   ],
@@ -256,6 +406,27 @@
       "bloquea-regalo": "sfx/lock.mp3",
       "pierdes-turno": "sfx/skip.mp3",
       "vuelve-girar": "sfx/respin.mp3"
-    }
-  }
+    },
+    "opening": "audio/sfx/attention.mp3"
+  },
+  "phases": {
+    "opening": "audio/events/apertura-colectiva.mp3"
+  },
+  "events": {
+    "lastRound": "audio/events/ultima-ronda.mp3",
+    "lastTurn": "audio/events/ultimo-turno.mp3",
+    "lastMinute": "audio/events/ultimo-minuto.mp3"
+  },
+  "finalStretch": [
+    "audio/final-stretch/01.mp3",
+    "audio/final-stretch/02.mp3",
+    "audio/final-stretch/03.mp3",
+    "audio/final-stretch/04.mp3",
+    "audio/final-stretch/05.mp3",
+    "audio/final-stretch/06.mp3",
+    "audio/final-stretch/07.mp3",
+    "audio/final-stretch/08.mp3",
+    "audio/final-stretch/09.mp3",
+    "audio/final-stretch/10.mp3"
+  ]
 }

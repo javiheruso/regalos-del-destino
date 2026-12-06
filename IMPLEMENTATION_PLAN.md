@@ -492,3 +492,82 @@ changing the engine, rules, probabilities, timings, 142 narrations or graphics.
 - Physical TV/mobile speakers were not exercised; the browser run is headless.
 - Autoplay is handled by the first-interaction unlock path, but strict-policy
   behavior still needs physical-device confirmation.
+
+---
+
+## V2 addendum — two-phase expansion (implemented locally)
+
+This addendum records the V2 work completed after the V1 P6 ambient-audio phase.
+It does not replace the earlier sections; it supersedes the uniform-draw-only
+assumptions where they conflict.
+
+### Scope delivered
+
+- 20 frozen factory actions. The original ten keep their IDs/order; the ten new
+  IDs are appended at orders 10–19. `intercambia-otros` is renamed to **Venganza**
+  without changing its ID, mechanic, order, or media paths.
+- Explicit `effect` (`none`, `reverse-direction`, `skip-next`, `freeze`,
+  `break-shield`) and per-segment `weights` on every action. The six
+  physical-only new actions stay `effect: none`.
+- Two-segment match: discovery (40%) and conquest (60%), with the boundary
+  computed from resolved slots, active time, or the further-progressing metric
+  (first mode). Weighted selection normalizes over active actions with positive
+  weight in the current segment; phases disabled keep the V1 uniform draw.
+- Deferred collective opening: never cuts a spin/narration/action; pauses the
+  timer; silences only the background music; fires the authorized attention cue;
+  plays the opening narration with a visible text/continue fallback; begins
+  conquest only on confirmation.
+- Turn-order semantics: `Cambio de sentido` reverses direction only; `Salta al
+  siguiente` consumes the next eligible player's slot; per-player confirmed
+  counts, min-count round display, and completion rules; no effect mutates the
+  round counter incorrectly.
+- Global gift-freeze counter: one `activeFreeze { remaining }` with no target
+  gift/owner/totem. It decrements on each subsequent completed effective turn,
+  never on the activating turn, extra spins, or skipped slots. The gift stays
+  frozen through the last turn's resolution. A new freeze replaces and resets it.
+  `Rompe el escudo` clears it only on explicit human confirmation.
+- Persistence schema v2 with in-memory v1 migrations. Migrated V1 settings keep
+  phases off; V1 actions append the ten new factory actions inactive; V1
+  snapshots keep their frozen ten-action list and derive per-player counts. The
+  “V1 settings + no actions record” boot gap is fixed by seeding the 20-action
+  catalog with the ten new actions inactive.
+- Manifest v2: 20 actions, Venganza name, `phases.opening`, `sfx.opening`
+  (attention), unchanged music and existing SFX mappings. The shipped manifest
+  declares only files that exist.
+- Media integrated from `recursos/`: 10 new action cards plus the Venganza
+  replacement, 10 new action mains plus the Venganza replacement, 50 new specific
+  comments, the collective-opening narration, the replacement intro, and the
+  authorized `audio/sfx/attention.mp3`. No media was generated; no new music was
+  added.
+- UI: phase toggle, freeze-duration input, per-action weight table with totals,
+  read-only effects and locked effect-bearing types, segment/direction/global
+  freeze badges, opening panel with **Continuar**, and the break-shield decision.
+  Weights are never shown during play.
+- Audio: primary opening narration, background-music silencing/resume, attention
+  cue, and blocked/missing continuity that never locks the game.
+
+### Accepted decisions applied
+
+- A1 Model A turn-slot accounting.
+- A2/A3/A4 global effective-turn gift freeze with no target; human `rompe-escudo`.
+- A5 direction reversal only.
+- A6 opening confirmation, timer paused, background music only.
+- A7 weights never shown during play.
+- A8 conservative V1 migration (phases off, new actions inactive, no-actions seed).
+- A9 physical-only new actions stay `effect: none`; no gift manager.
+- A10 uniform selection when phases are disabled.
+- B2 resolved by authorizing the attention cue as the ninth non-narration file.
+- B3 resolved by accepting the 1536×1024 (3:2) V2 pack with `object-fit: contain`.
+- B12 resolved by the no-actions seed above.
+
+### Tests and gates
+
+New/extended coverage: `tests/domain/turnOrder.test.ts`,
+`tests/domain/phases.test.ts`, weighted selection and catalog tests,
+V2 reducer states, freeze/direction/skip/opening/restore tests, v1→v2
+persistence migrations, the app-level no-actions migration regression, manifest v2
+inventory (203 narrations, nine non-narration), V2 UI badges/opening/break-shield,
+opening narration and music silencing, plus the existing audio/persistence/UI
+suites. `npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`,
+`VITE_BASE=/regalos-del-destino/ npm run build` and `git diff --check` were run
+locally. Physical-device, human media review and publication remain pending.

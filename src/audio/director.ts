@@ -3,7 +3,7 @@ import { resolveMediaUrl, type MediaManifest } from '../resources/manifest';
 import type { MusicPort, SfxPort } from './types';
 
 export type AmbientScene = 'welcome' | 'game' | 'finish' | 'silent';
-export type SfxCue = 'spin' | 'reveal' | 'action';
+export type SfxCue = 'spin' | 'reveal' | 'opening' | 'action';
 
 export const AMBIENT_FADE_MS = 700;
 
@@ -40,6 +40,7 @@ export class AmbientDirector {
   private startedScene: AmbientScene | null = null;
   private applyingScene: AmbientScene | null = null;
   private paused = false;
+  private musicSilenced = false;
   private applyToken = 0;
 
   constructor(options: AmbientDirectorOptions) {
@@ -90,6 +91,27 @@ export class AmbientDirector {
       this.sfx.stop();
       return;
     }
+    if (this.musicSilenced) return;
+    if (this.startedScene === this.desiredScene) {
+      this.music.resume();
+      return;
+    }
+    this.reconcile();
+  }
+
+  /**
+   * Pauses only the background music for the collective opening, leaving the
+   * one-shot effects channel available for the authorized attention cue. The
+   * current track resumes (does not restart) when the opening ends.
+   */
+  setMusicSilenced(silenced: boolean): void {
+    if (this.musicSilenced === silenced) return;
+    this.musicSilenced = silenced;
+    if (silenced) {
+      this.music.pause();
+      return;
+    }
+    if (this.paused) return;
     if (this.startedScene === this.desiredScene) {
       this.music.resume();
       return;
@@ -122,6 +144,7 @@ export class AmbientDirector {
   /** Stops ambient audio (for example while a recovery dialog owns the UI). */
   stopAll(): void {
     this.applyToken += 1;
+    this.musicSilenced = false;
     this.music.stop(0);
     this.sfx.stop();
     this.startedScene = null;
@@ -135,9 +158,11 @@ export class AmbientDirector {
         ? this.manifest.sfx.spin
         : cue === 'reveal'
           ? this.manifest.sfx.reveal
-          : actionId
-            ? (this.manifest.sfx.actions[actionId] ?? null)
-            : null;
+          : cue === 'opening'
+            ? (this.manifest.sfx.opening ?? null)
+            : actionId
+              ? (this.manifest.sfx.actions[actionId] ?? null)
+              : null;
     if (!ref) return;
     const src = resolveMediaUrl(this.baseUrl, ref, this.assetUrls);
     if (!src) return;
@@ -160,7 +185,7 @@ export class AmbientDirector {
   }
 
   private reconcile(): void {
-    if (this.paused) return;
+    if (this.paused || this.musicSilenced) return;
     const scene = this.desiredScene;
     const ref = this.sceneRef(scene);
     if (!ref) {

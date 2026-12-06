@@ -1,11 +1,20 @@
 /** Pure action-editing operations used by the control panel. */
 
 import {
+  areActionWeightsValid,
   createFactoryActions,
+  factoryEffect,
+  factoryWeights,
+  isEffectBearingFactory,
+  normalizeActionWeights,
+  segmentWeightTotal,
   type ActionDefinition,
+  type ActionEffect,
   type ActionType,
+  type ActionWeights,
   sortActions,
 } from './actions';
+import type { SessionConfig } from './session';
 
 export interface CustomActionInput {
   name: string;
@@ -21,6 +30,7 @@ export interface ActionPatch {
   description?: string;
   type?: ActionType;
   active?: boolean;
+  weights?: ActionWeights;
   image?: string | null;
   audio?: string | null;
   specific?: string[];
@@ -49,6 +59,8 @@ export function createCustomAction(
     name: input.name,
     description: input.description ?? '',
     type: input.type ?? 'normal',
+    effect: factoryEffect(id),
+    weights: factoryWeights(id),
     order: Number.MAX_SAFE_INTEGER,
     active: true,
     isFactory: false,
@@ -71,9 +83,21 @@ export function updateAction(
   id: string,
   patch: ActionPatch,
 ): ActionDefinition[] {
-  return actions.map((action) =>
-    action.id === id ? { ...action, ...patch } : action,
-  );
+  return actions.map((action) => {
+    if (action.id !== id) return action;
+    const next: ActionDefinition = { ...action, ...patch };
+    // Keep edited weights inside the supported integer range so an out-of-range
+    // value never reaches persistence or the draw.
+    if (patch.weights) {
+      next.weights = normalizeActionWeights(patch.weights);
+    }
+    // An effect-bearing factory action must stay `normal`; otherwise a `repeat`
+    // or `lose` edit could orphan the deterministic turn-order effect.
+    if (isEffectBearingFactory(action) && next.type !== 'normal') {
+      next.type = 'normal';
+    }
+    return next;
+  });
 }
 
 /** Factory actions can be deactivated but not deleted (stable IDs). */
@@ -107,6 +131,15 @@ export function restoreFactoryDefaults(): ActionDefinition[] {
   return createFactoryActions();
 }
 
+/** Spanish labels for the fixed engine effects (implementation, not media). */
+export const EFFECT_LABELS: Record<ActionEffect, string> = {
+  none: 'Narrativa',
+  'reverse-direction': 'Invierte el sentido',
+  'skip-next': 'Salta al siguiente',
+  freeze: 'Congela',
+  'break-shield': 'Rompe el escudo',
+};
+
 export interface ActionValidation {
   valid: boolean;
   errors: string[];
@@ -114,6 +147,7 @@ export interface ActionValidation {
 
 export function validateActionsForStart(
   actions: readonly ActionDefinition[],
+  config?: SessionConfig,
 ): ActionValidation {
   const errors: string[] = [];
   const active = actions.filter((action) => action.active);
@@ -124,6 +158,17 @@ export function validateActionsForStart(
   // empty name must not block starting the game.
   if (active.some((action) => action.name.trim().length === 0)) {
     errors.push('Las acciones activas necesitan un nombre.');
+  }
+  if (actions.some((action) => !areActionWeightsValid(action.weights))) {
+    errors.push('Los pesos deben ser enteros entre 0 y 100.');
+  }
+  if (config?.phasesEnabled) {
+    if (segmentWeightTotal(actions, 'discovery') <= 0) {
+      errors.push('La fase de descubrimiento no tiene acciones con peso.');
+    }
+    if (segmentWeightTotal(actions, 'conquest') <= 0) {
+      errors.push('La fase de conquista no tiene acciones con peso.');
+    }
   }
   return { valid: errors.length === 0, errors };
 }

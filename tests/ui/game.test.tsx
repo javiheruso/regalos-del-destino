@@ -21,6 +21,8 @@ function renderGame(state: GameState, extra: Partial<Parameters<typeof GameScree
   const handlers = {
     onSpin: vi.fn(),
     onAdvance: vi.fn(),
+    onOpeningEnded: vi.fn(),
+    onBreakFreeze: vi.fn(),
     onPause: vi.fn(),
     onResume: vi.fn(),
     onAbandon: vi.fn(),
@@ -128,6 +130,7 @@ describe('GameScreen result and timer', () => {
         actionId: 'cambia-regalo',
         actionName: 'Cambia tu regalo',
         actionType: 'normal',
+        actionEffect: 'none',
         image: null,
         audio: null,
         specific: [],
@@ -145,6 +148,7 @@ describe('GameScreen result and timer', () => {
         actionId: 'roba-cerrado',
         actionName: 'Roba un regalo cerrado',
         actionType: 'normal',
+        actionEffect: 'none',
         image: null,
         audio: null,
         specific: [],
@@ -211,6 +215,7 @@ describe('GameScreen artwork', () => {
         actionId: 'cambia-regalo',
         actionName: 'Cambia tu regalo',
         actionType: 'normal',
+        actionEffect: 'none',
         image: null,
         audio: null,
         specific: [],
@@ -250,5 +255,200 @@ describe('GameScreen audio fallbacks', () => {
     const button = screen.getByTestId('reactivate-audio');
     await user.click(button);
     expect(handlers.onReactivateAudio).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GameScreen V2 badges and opening', () => {
+  it('shows the discovery segment and clock direction', () => {
+    renderGame(stateAt('awaiting-spin'));
+    expect(screen.getByTestId('segment-badge')).toHaveTextContent('Descubrimiento');
+    expect(screen.getByTestId('direction')).toHaveTextContent('Horario');
+  });
+
+  it('shows the conquest segment and counter-clockwise direction', () => {
+    renderGame(
+      stateAt('awaiting-spin', { segment: 'conquest', direction: -1 }),
+    );
+    expect(screen.getByTestId('segment-badge')).toHaveTextContent('Conquista');
+    expect(screen.getByTestId('direction')).toHaveTextContent('Antihorario');
+  });
+
+  it('hides the segment badge when phases are disabled', () => {
+    renderGame(
+      stateAt('awaiting-spin', {
+        config: { ...DEFAULT_CONFIG, phasesEnabled: false },
+      }),
+    );
+    expect(screen.queryByTestId('segment-badge')).not.toBeInTheDocument();
+  });
+
+  it('shows the global freeze counter without attaching it to a player', () => {
+    renderGame(stateAt('awaiting-spin', { activeFreeze: { remaining: 2 } }));
+    expect(screen.getByTestId('freeze-badge')).toHaveTextContent('Congelado (2)');
+  });
+
+  it('shows round progress instead of an active player', () => {
+    renderGame(
+      stateAt('awaiting-spin', {
+        round: 2,
+        confirmedTurns: 5,
+        player: 2,
+      }),
+    );
+    expect(screen.getByTestId('round-progress')).toHaveTextContent('1/4');
+    expect(screen.queryByText('Jugador')).not.toBeInTheDocument();
+  });
+
+  it('offers its own continue control during the collective opening', async () => {
+    const user = userEvent.setup();
+    const handlers = renderGame(
+      stateAt('collective-opening', {
+        segment: 'discovery',
+        pendingSegment: 'conquest',
+        openingDone: false,
+      }),
+    );
+    expect(screen.getByTestId('opening-panel')).toHaveTextContent(
+      'Apertura colectiva',
+    );
+    expect(screen.queryByTestId('spin-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('advance-button')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('opening-continue'));
+    expect(handlers.onOpeningEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows only the opening confirmation for a restored paused opening', async () => {
+    const user = userEvent.setup();
+    const handlers = renderGame(
+      stateAt('collective-opening', {
+        segment: 'discovery',
+        pendingSegment: 'conquest',
+        openingDone: false,
+        openingRestored: true,
+        paused: true,
+      }),
+    );
+    expect(screen.getByTestId('opening-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('pause-overlay')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('opening-continue'));
+    expect(handlers.onOpeningEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the break-shield decision only with an active freeze', async () => {
+    const user = userEvent.setup();
+    const state = stateAt('executing-action', {
+      activeFreeze: { remaining: 2 },
+      result: {
+        actionId: 'rompe-escudo',
+        actionName: 'Rompe el escudo',
+        actionType: 'normal',
+        actionEffect: 'break-shield',
+        image: null,
+        audio: null,
+        specific: [],
+        turnToken: 0,
+      },
+    });
+    const handlers = renderGame(state);
+    expect(screen.getByTestId('break-freeze')).toBeInTheDocument();
+    await user.click(screen.getByTestId('break-freeze-confirm'));
+    expect(handlers.onBreakFreeze).toHaveBeenCalledWith(true);
+    await user.click(screen.getByTestId('break-freeze-cancel'));
+    expect(handlers.onBreakFreeze).toHaveBeenCalledWith(false);
+  });
+
+  it('never offers the break-freeze decision on the terminal action', () => {
+    const state = stateAt('executing-action', {
+      config: { ...DEFAULT_CONFIG, players: 2, rounds: 1 },
+      player: 2,
+      confirmedTurns: 1,
+      activeFreeze: { remaining: 2 },
+      result: {
+        actionId: 'rompe-escudo',
+        actionName: 'Rompe el escudo',
+        actionType: 'normal',
+        actionEffect: 'break-shield',
+        image: null,
+        audio: null,
+        specific: [],
+        turnToken: 0,
+      },
+    });
+    renderGame(state);
+    expect(screen.queryByTestId('break-freeze')).not.toBeInTheDocument();
+    expect(screen.getByTestId('advance-button')).toBeDisabled();
+  });
+
+  it('shows a discreet final-stretch badge once a warning was delivered', () => {
+    renderGame(
+      stateAt('awaiting-spin', {
+        finalStretchWarnings: {
+          lastRound: true,
+          lastTurn: false,
+          lastMinute: false,
+        },
+      }),
+    );
+    expect(screen.getByTestId('final-stretch-badge')).toHaveTextContent(
+      'Recta final',
+    );
+  });
+
+  it('hides the final-stretch badge before the first warning', () => {
+    renderGame(stateAt('awaiting-spin'));
+    expect(
+      screen.queryByTestId('final-stretch-badge'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the automatic-close hint while executing an action', () => {
+    renderGame(stateAt('executing-action'));
+    expect(screen.getByTestId('courtesy-hint')).toHaveTextContent(
+      'La última acción se cierra sola',
+    );
+  });
+
+  it('disables every game control and only promises the automatic close on the terminal action', () => {
+    const state = stateAt('executing-action', {
+      config: { ...DEFAULT_CONFIG, players: 2, rounds: 1 },
+      player: 2,
+      confirmedTurns: 1,
+      result: {
+        actionId: 'cambia-regalo',
+        actionName: 'Cambia tu regalo',
+        actionType: 'normal',
+        actionEffect: 'none',
+        image: null,
+        audio: null,
+        specific: [],
+        turnToken: 0,
+      },
+    });
+    renderGame(state);
+    expect(selectControls(state).terminal).toBe(true);
+    expect(screen.getByTestId('spin-button')).toBeDisabled();
+    expect(screen.getByTestId('advance-button')).toBeDisabled();
+    expect(screen.getByTestId('terminal-close-hint')).toHaveTextContent(
+      'se cerrará sola',
+    );
+    expect(screen.queryByTestId('courtesy-hint')).not.toBeInTheDocument();
+  });
+
+  it('keeps the normal advance button for a break-shield turn without a freeze', () => {
+    const state = stateAt('executing-action', {
+      result: {
+        actionId: 'rompe-escudo',
+        actionName: 'Rompe el escudo',
+        actionType: 'normal',
+        actionEffect: 'break-shield',
+        image: null,
+        audio: null,
+        specific: [],
+        turnToken: 0,
+      },
+    });
+    renderGame(state);
+    expect(screen.getByTestId('advance-button')).toBeEnabled();
+    expect(screen.queryByTestId('break-freeze')).not.toBeInTheDocument();
   });
 });

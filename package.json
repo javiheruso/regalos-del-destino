@@ -1,7 +1,7 @@
 {
   "name": "regalos-del-destino",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "description": "Party contest web app that spins gift-related actions with a host voice, rounds and timer.",
   "scripts": {

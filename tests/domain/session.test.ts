@@ -79,6 +79,8 @@ describe('configuration validation', () => {
     expect(DEFAULT_CONFIG.voiceVolume).toBe(1);
     expect(DEFAULT_CONFIG.musicVolume).toBe(0.25);
     expect(DEFAULT_CONFIG.sfxVolume).toBe(0.45);
+    expect(DEFAULT_CONFIG.phasesEnabled).toBe(true);
+    expect(DEFAULT_CONFIG.freezeTurns).toBe(3);
   });
 
   it('rejects invalid limits', () => {
@@ -89,5 +91,13 @@ describe('configuration validation', () => {
     expect(validateConfig(config({ voiceVolume: 2 })).valid).toBe(false);
     expect(validateConfig(config({ musicVolume: -0.1 })).valid).toBe(false);
     expect(validateConfig(config({ sfxVolume: 2 })).valid).toBe(false);
+    expect(validateConfig(config({ freezeTurns: 0 })).valid).toBe(false);
+    expect(validateConfig(config({ freezeTurns: 1.5 })).valid).toBe(false);
+    expect(validateConfig(config({ freezeTurns: 11 })).valid).toBe(false);
+  });
+
+  it('accepts the freeze bounds used by the control-panel input', () => {
+    expect(validateConfig(config({ freezeTurns: 1 })).valid).toBe(true);
+    expect(validateConfig(config({ freezeTurns: 10 })).valid).toBe(true);
   });
 });

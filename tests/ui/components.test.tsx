@@ -7,7 +7,6 @@ import { Roller } from '../../src/ui/components/Roller';
 describe('RecoveryDialog', () => {
   const base = {
     round: 2,
-    player: 3,
     players: 8,
     confirmedTurns: 10,
     savedAt: 1_700_000_000_000,
@@ -15,11 +14,13 @@ describe('RecoveryDialog', () => {
     onDiscard: vi.fn(),
   };
 
-  it('shows the recovered position and loads on demand', async () => {
+  it('shows the recovered progress and loads on demand', async () => {
     const user = userEvent.setup();
     render(<RecoveryDialog {...base} />);
     expect(screen.getByRole('dialog')).toHaveTextContent('Partida recuperable');
+    expect(screen.getByText('2/8')).toBeInTheDocument();
     expect(screen.getByText('10')).toBeInTheDocument();
+    expect(screen.queryByText('Jugador')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('recover-resume'));
     expect(base.onResume).toHaveBeenCalledTimes(1);
     expect(base.onDiscard).not.toHaveBeenCalled();

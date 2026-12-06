@@ -9,6 +9,14 @@ interface WelcomeScreenProps {
   errors: string[];
   onStart: () => void;
   onOpenSettings: () => void;
+  /**
+   * True whenever the discovery/conquest phases are off, whether they were
+   * migrated from V1 or switched off explicitly. With phases off there is no
+   * collective opening at 40%, so the welcome screen must say so.
+   */
+  phasesOff?: boolean;
+  /** True when the current settings came from a V1 migration. */
+  migratedFromV1?: boolean;
   backgroundUrl?: string | null;
 }
 
@@ -18,6 +26,8 @@ export function WelcomeScreen({
   errors,
   onStart,
   onOpenSettings,
+  phasesOff = false,
+  migratedFromV1 = false,
   backgroundUrl = null,
 }: WelcomeScreenProps) {
   const active = actions.filter((action) => action.active).length;
@@ -80,6 +90,35 @@ export function WelcomeScreen({
             <dd>{active}</dd>
           </div>
         </dl>
+
+        {phasesOff ? (
+          <div
+            className="alert alert--warning welcome__migrated"
+            role="status"
+            data-testid="phases-off-notice"
+          >
+            {migratedFromV1 ? (
+              <p>
+                Tu configuración se migró desde la V1 y las fases de
+                descubrimiento y conquista quedaron desactivadas para conservar
+                tus ajustes. No se han activado automáticamente.
+              </p>
+            ) : null}
+            <p>
+              Con las fases desactivadas no habrá apertura colectiva al llegar
+              al 40%: el sorteo usa una única bolsa de acciones durante toda la
+              partida.
+            </p>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={onOpenSettings}
+              data-testid="phases-off-settings"
+            >
+              Revisar en Ajustes
+            </button>
+          </div>
+        ) : null}
 
         {errors.length > 0 ? (
           <ul className="alert alert--error" role="alert">

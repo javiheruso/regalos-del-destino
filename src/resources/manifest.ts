@@ -46,16 +46,33 @@ export const manifestMusicSchema = z.object({
 
 /**
  * One-shot sound effects. `actions` maps a factory action id to its cue, so
- * custom actions without a mapping simply stay silent.
+ * custom actions without a mapping simply stay silent. `opening` is the
+ * authorized attention cue fired once before the collective-opening narration.
  */
 export const manifestSfxSchema = z.object({
   spin: z.string().min(1).nullable(),
   reveal: z.string().min(1).nullable(),
+  opening: z.string().min(1).nullable().optional(),
   actions: z.record(z.string(), z.string().min(1)),
 });
 
+/** Optional phase narration refs (V2). */
+export const manifestPhasesSchema = z.object({
+  opening: z.string().min(1).nullable(),
+});
+
+/**
+ * One-time final-stretch event narrations (V2 recta final). Each warning is
+ * declared explicitly; missing refs are skipped without blocking play.
+ */
+export const manifestEventsSchema = z.object({
+  lastRound: z.string().min(1).nullable(),
+  lastTurn: z.string().min(1).nullable(),
+  lastMinute: z.string().min(1).nullable(),
+});
+
 export const manifestSchema = z.object({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   actions: z.array(manifestActionSchema),
   ui: manifestUiSchema.default({
     logo: null,
@@ -68,6 +85,13 @@ export const manifestSchema = z.object({
     background: null,
     finish: null,
   }),
+  phases: manifestPhasesSchema.optional(),
+  events: manifestEventsSchema.default({
+    lastRound: null,
+    lastTurn: null,
+    lastMinute: null,
+  }),
+  finalStretch: z.array(z.string().min(1)).default([]),
   intro: z.string().min(1).nullable(),
   final: z.string().min(1).nullable(),
   spin: z.array(z.string().min(1)),
@@ -82,6 +106,8 @@ export const manifestSchema = z.object({
 export type ManifestAction = z.infer<typeof manifestActionSchema>;
 export type ManifestUi = z.infer<typeof manifestUiSchema>;
 export type ManifestMusic = z.infer<typeof manifestMusicSchema>;
+export type ManifestPhases = z.infer<typeof manifestPhasesSchema>;
+export type ManifestEvents = z.infer<typeof manifestEventsSchema>;
 export type ManifestSfx = z.infer<typeof manifestSfxSchema>;
 export type MediaManifest = z.infer<typeof manifestSchema>;
 
@@ -94,7 +120,7 @@ export interface ManifestLoadResult {
 /** A safe manifest used when loading fails: playable, with no audio and no images. */
 export function createFallbackManifest(): MediaManifest {
   return {
-    version: 1,
+    version: 2,
     actions: createFactoryActions().map((action) => ({
       id: action.id,
       name: action.name,
@@ -108,9 +134,12 @@ export function createFallbackManifest(): MediaManifest {
     final: null,
     ui: { logo: null, welcome: null, stage: null, finish: null },
     music: { welcome: null, background: null, finish: null },
+    phases: { opening: null },
+    events: { lastRound: null, lastTurn: null, lastMinute: null },
+    finalStretch: [],
     spin: [],
     wait: [],
-    sfx: { spin: null, reveal: null, actions: {} },
+    sfx: { spin: null, reveal: null, opening: null, actions: {} },
   };
 }
 

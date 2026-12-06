@@ -1,25 +1,29 @@
+import { roundProgress } from '../../domain/turnOrder';
 import { Modal } from '../components/Modal';
 
 interface RecoveryDialogProps {
   round: number;
-  player: number;
   players: number;
   confirmedTurns: number;
   savedAt: number;
+  segment?: 'discovery' | 'conquest' | null;
+  freezeRemaining?: number | null;
   onResume: () => void;
   onDiscard: () => void;
 }
 
 export function RecoveryDialog({
   round,
-  player,
   players,
   confirmedTurns,
   savedAt,
+  segment = null,
+  freezeRemaining = null,
   onResume,
   onDiscard,
 }: RecoveryDialogProps) {
   const saved = new Date(savedAt).toLocaleString('es-ES');
+  const progress = roundProgress(confirmedTurns, players);
   return (
     <Modal title="Partida recuperable">
       <p>
@@ -32,15 +36,27 @@ export function RecoveryDialog({
           <dd>{round}</dd>
         </div>
         <div className="summary__item">
-          <dt>Jugador</dt>
+          <dt>Progreso de ronda</dt>
           <dd>
-            {player}/{players}
+            {progress}/{players}
           </dd>
         </div>
         <div className="summary__item">
-          <dt>Turnos confirmados</dt>
+          <dt>Turnos efectivos</dt>
           <dd>{confirmedTurns}</dd>
         </div>
+        {segment ? (
+          <div className="summary__item">
+            <dt>Fase</dt>
+            <dd>{segment === 'discovery' ? 'Descubrimiento' : 'Conquista'}</dd>
+          </div>
+        ) : null}
+        {freezeRemaining !== null ? (
+          <div className="summary__item">
+            <dt>Congelado</dt>
+            <dd>{freezeRemaining} turnos</dd>
+          </div>
+        ) : null}
       </dl>
       <div className="modal__actions">
         <button

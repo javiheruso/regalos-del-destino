@@ -10,6 +10,14 @@ export type CursorMap = Record<string, number>;
 
 export const SPIN_CURSOR_KEY = 'spin';
 export const WAIT_CURSOR_KEY = 'wait';
+/** Independent sequential cursor for the final-stretch humor pool. */
+export const FINAL_STRETCH_CURSOR_KEY = 'finalStretch';
+/**
+ * Which periodic pool plays next once the final stretch is active: even values
+ * prefer the generic wait pool, odd values prefer the final-stretch pool. The
+ * alternation is persisted with the other cursors so a recovery keeps it.
+ */
+export const WAIT_ALTERNATION_CURSOR_KEY = 'waitAlternation';
 
 export function specificCursorKey(actionId: string): string {
   return `specific:${actionId}`;

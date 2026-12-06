@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AudioPresenter } from '../../src/audio/presenter';
-import { createFactoryActions } from '../../src/domain/actions';
+import { createFactoryActions, ORIGINAL_FACTORY_ACTION_IDS } from '../../src/domain/actions';
 import { DEFAULT_CONFIG, type SessionConfig } from '../../src/domain/session';
 import {
   createInitialState,
@@ -14,6 +14,11 @@ import {
   FakeVoice,
   flush,
 } from '../helpers/audioDoubles';
+
+const legacyActions = () =>
+  createFactoryActions().filter((action) =>
+    (ORIGINAL_FACTORY_ACTION_IDS as readonly string[]).includes(action.id),
+  );
 
 function manifest(): MediaManifest {
   return {
@@ -37,6 +42,8 @@ function manifest(): MediaManifest {
     })),
     ui: { logo: null, welcome: null, stage: null, finish: null },
     music: { welcome: null, background: null, finish: null },
+    events: { lastRound: null, lastTurn: null, lastMinute: null },
+    finalStretch: [],
     intro: null,
     final: null,
     spin: ['audio/spin/01.mp3'],
@@ -48,6 +55,7 @@ function manifest(): MediaManifest {
 function config(): SessionConfig {
   return {
     ...DEFAULT_CONFIG,
+    phasesEnabled: false,
     players: 2,
     rounds: 1,
     specificDelayMs: 0,
@@ -74,7 +82,7 @@ describe('engine + audio integration', () => {
       return state;
     };
 
-    dispatch({ type: 'START_GAME', config: config(), actions: createFactoryActions() });
+    dispatch({ type: 'START_GAME', config: config(), actions: legacyActions() });
     dispatch({ type: 'INTRO_COMPLETE' });
 
     // Spin: the spin comment starts alongside the animation.
@@ -130,7 +138,7 @@ describe('engine + audio integration', () => {
       state = gameReducer(state, event);
       return state;
     };
-    dispatch({ type: 'START_GAME', config: config(), actions: createFactoryActions() });
+    dispatch({ type: 'START_GAME', config: config(), actions: legacyActions() });
     dispatch({ type: 'INTRO_COMPLETE' });
     dispatch({ type: 'SPIN_REQUESTED', random: 0.85 });
     expect(state.result?.actionType).toBe('repeat');

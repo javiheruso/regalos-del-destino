@@ -1,10 +1,12 @@
 import type { ActionDefinition } from '../domain/actions';
 import {
   commitCursor,
+  FINAL_STRETCH_CURSOR_KEY,
   peekCursor,
   resetCursors,
   SPIN_CURSOR_KEY,
   specificCursorKey,
+  WAIT_ALTERNATION_CURSOR_KEY,
   WAIT_CURSOR_KEY,
   type CursorMap,
 } from '../domain/comments';
@@ -261,6 +263,47 @@ export class AudioPresenter {
     return this.playPrimary(runId, this.manifest.final);
   }
 
+  /**
+   * Primary collective-opening narration. It cancels secondary comments and
+   * follows the same blocked/missing/error continuity as intro and main.
+   */
+  playPhaseOpening(runId: number): Promise<VoiceOutcome> {
+    if (this.isStale(runId)) return Promise.resolve('stopped');
+    this.voice.stop();
+    return this.playPrimary(runId, this.manifest.phases?.opening ?? null);
+  }
+
+  /**
+   * One-time final-stretch warning. It preempts secondary comments but stays
+   * inside the single voice channel, so it can never overlap the main
+   * narration. A blocked or failed warning does not mark the voice channel as
+   * blocked and is retried at the next safe boundary.
+   */
+  playEventWarning(
+    runId: number,
+    ref: string | null,
+    onStarted?: () => void,
+  ): Promise<VoiceOutcome> {
+    if (this.isStale(runId)) return Promise.resolve('stopped');
+    this.voice.stop();
+    const src = resolveMediaUrl(this.baseUrl, ref, this.assetUrls);
+    if (!src) {
+      onStarted?.();
+      return Promise.resolve('missing');
+    }
+    const release = this.beginVoice();
+    return this.voice.play(src, { onStarted }).then(
+      (outcome) => {
+        release();
+        return outcome;
+      },
+      () => {
+        release();
+        return 'error' as VoiceOutcome;
+      },
+    );
+  }
+
   /** Plays the main narration for an action; preempts the spin comment. */
   playMain(runId: number, action: ActionDefinition): Promise<VoiceOutcome> {
     if (this.isStale(runId)) return Promise.resolve('stopped');
@@ -270,32 +313,71 @@ export class AudioPresenter {
   }
 
   /**
-   * Schedules specific + generic waiting comments after the main narration.
-   * Specific comes first; generic repeats only for normal actions.
+   * Picks the pool for the next periodic comment. Before the final stretch it
+   * is always the generic wait list. Once active, generic and final-stretch
+   * alternate sequentially (generic first), each with its own cursor.
    */
-  scheduleWaiting(runId: number, action: ActionDefinition): Promise<void> {
+  private chooseGenericPool(useFinalStretch: boolean): {
+    key: string;
+    refs: readonly string[];
+  } {
+    const finalStretch = this.manifest.finalStretch ?? [];
+    const wait = this.manifest.wait;
+    if (!useFinalStretch || finalStretch.length === 0) {
+      return { key: WAIT_CURSOR_KEY, refs: wait };
+    }
+    if (wait.length === 0) {
+      return { key: FINAL_STRETCH_CURSOR_KEY, refs: finalStretch };
+    }
+    const parity = this.cursors[WAIT_ALTERNATION_CURSOR_KEY] ?? 0;
+    // Even parity plays a generic comment first; odd plays final-stretch.
+    return parity % 2 === 0
+      ? { key: WAIT_CURSOR_KEY, refs: wait }
+      : { key: FINAL_STRETCH_CURSOR_KEY, refs: finalStretch };
+  }
+
+  /**
+   * Schedules specific + generic waiting comments after the main narration.
+   * Specific comes first; generic repeats only for normal actions. From the
+   * first final-stretch warning onward, the periodic comment alternates between
+   * the generic list and the final-stretch list without adding a second locution
+   * per interval.
+   */
+  scheduleWaiting(
+    runId: number,
+    action: ActionDefinition,
+    finalStretchActive = false,
+  ): Promise<void> {
     if (this.isStale(runId)) return Promise.resolve();
     const media = resolveActionMedia(action, this.manifest);
+    const finalStretchRefs = this.manifest.finalStretch ?? [];
+    const useFinalStretch = finalStretchActive && finalStretchRefs.length > 0;
+    const alternatePools = useFinalStretch && this.manifest.wait.length > 0;
     const specificEnabled =
       this.config.comments.specific && media.specific.length > 0;
     const genericEnabled =
       this.config.comments.generic &&
-      this.manifest.wait.length > 0 &&
-      action.type === 'normal';
+      action.type === 'normal' &&
+      (this.manifest.wait.length > 0 || useFinalStretch);
 
     const playGeneric = () => {
       if (this.isStale(runId)) return;
-      const { index, src, length } = this.peek(
-        WAIT_CURSOR_KEY,
-        this.manifest.wait,
-      );
+      const pool = this.chooseGenericPool(useFinalStretch);
+      const { index, src, length } = this.peek(pool.key, pool.refs);
       if (!src) return;
       const release = this.beginVoice();
+      const parity = this.cursors[WAIT_ALTERNATION_CURSOR_KEY] ?? 0;
       void this.voice
         .play(src, {
           onStarted: () => {
             if (this.isStale(runId)) return;
-            this.commitStarted(WAIT_CURSOR_KEY, index, length);
+            this.commitStarted(pool.key, index, length);
+            if (alternatePools) {
+              this.cursors = {
+                ...this.cursors,
+                [WAIT_ALTERNATION_CURSOR_KEY]: (parity + 1) % 2,
+              };
+            }
           },
         })
         .then((outcome) => {

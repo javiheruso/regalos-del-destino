@@ -149,6 +149,8 @@ function makeManifest(overrides: Partial<MediaManifest> = {}): MediaManifest {
     actions,
     ui: { logo: null, welcome: null, stage: null, finish: null },
     music: { welcome: null, background: null, finish: null },
+    events: { lastRound: null, lastTurn: null, lastMinute: null },
+    finalStretch: [],
     intro: 'audio/intro.mp3',
     final: 'audio/final.mp3',
     spin: ['audio/spin/01.mp3', 'audio/spin/02.mp3', 'audio/spin/03.mp3'],
@@ -225,6 +227,26 @@ describe('primary narration', () => {
     expect(voice.lastCall()).toBe('/app/media/audio/final.mp3');
     voice.resolveLast('ended');
     await final;
+  });
+
+  it('plays the collective opening as a primary narration', async () => {
+    const { voice, presenter } = setup({
+      manifest: { phases: { opening: 'audio/events/apertura-colectiva.mp3' } },
+    });
+    const run = presenter.beginTurn(1);
+    const opening = presenter.playPhaseOpening(run);
+    expect(voice.lastCall()).toBe(
+      '/app/media/audio/events/apertura-colectiva.mp3',
+    );
+    voice.resolveLast('ended');
+    await expect(opening).resolves.toBe('ended');
+  });
+
+  it('reports a missing opening narration without blocking', async () => {
+    const { voice, presenter } = setup({ manifest: { phases: undefined } });
+    const run = presenter.beginTurn(1);
+    await expect(presenter.playPhaseOpening(run)).resolves.toBe('missing');
+    expect(voice.calls).toHaveLength(0);
   });
 
   it('preempts the spin comment when the main narration starts', async () => {
