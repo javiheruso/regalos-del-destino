@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Regalos del Destino">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#151826"/>
+      <stop offset="1" stop-color="#24283A"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2F6BFF"/>
+      <stop offset="1" stop-color="#7A3CFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <path d="M256 360V196" stroke="#FFC83D" stroke-width="22" stroke-linecap="round"/>
+  <path d="M256 210c-40-54-110-40-92 8 10 30 56 24 92 0 36 24 82 30 92 0 18-48-52-62-92-8Z" fill="url(#accent)"/>
+  <rect x="168" y="300" width="176" height="120" rx="14" fill="url(#accent)"/>
+  <rect x="150" y="352" width="212" height="24" fill="#FFC83D"/>
+  <circle cx="256" cy="196" r="16" fill="#19C7C1"/>
+</svg>
