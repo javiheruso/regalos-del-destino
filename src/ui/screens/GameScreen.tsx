@@ -146,6 +146,83 @@ export function GameScreen({
           >
             Pausa
           </button>
+          <div className="audio-toggle">
+            <button
+              type="button"
+              className={`button button--ghost audio-toggle__button${
+                audioOpen ? ' audio-toggle__button--open' : ''
+              }`}
+              aria-expanded={audioOpen}
+              aria-controls="game-audio-settings"
+              aria-label={
+                audioOpen ? 'Ocultar ajustes de audio' : 'Mostrar ajustes de audio'
+              }
+              onClick={() => setAudioOpen((open) => !open)}
+              data-testid="toggle-game-audio-settings"
+            >
+              <svg
+                className="audio-toggle__icon"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+                data-testid="audio-toggle-icon"
+              >
+                <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+                <path
+                  d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+            {audioOpen ? (
+              <div
+                id="game-audio-settings"
+                className="volumes audio-toggle__panel"
+                aria-label="Volumen"
+                data-testid="game-audio-settings"
+              >
+                <label>
+                  Presentador
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={state.config.voiceVolume}
+                    onChange={(event) => onVoiceVolume(Number(event.target.value))}
+                    aria-label="Volumen del presentador"
+                  />
+                </label>
+                <label>
+                  Música
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={state.config.musicVolume}
+                    onChange={(event) => onMusicVolume(Number(event.target.value))}
+                    aria-label="Volumen de música"
+                  />
+                </label>
+                <label>
+                  Efectos
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={state.config.sfxVolume}
+                    onChange={(event) => onSfxVolume(Number(event.target.value))}
+                    aria-label="Volumen de efectos"
+                  />
+                </label>
+              </div>
+            ) : null}
+          </div>
         </div>
       </header>
 
@@ -322,64 +399,6 @@ export function GameScreen({
           )}
         </div>
       ) : null}
-
-      <div className="game__audio">
-        <button
-          type="button"
-          className="button button--ghost"
-          aria-expanded={audioOpen}
-          aria-controls="game-audio-settings"
-          onClick={() => setAudioOpen((open) => !open)}
-          data-testid="toggle-game-audio-settings"
-        >
-          {audioOpen ? 'Ocultar ajustes de audio' : 'Mostrar ajustes de audio'}
-        </button>
-        {audioOpen ? (
-          <div
-            id="game-audio-settings"
-            className="volumes"
-            aria-label="Volumen"
-            data-testid="game-audio-settings"
-          >
-            <label>
-              Presentador
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={state.config.voiceVolume}
-                onChange={(event) => onVoiceVolume(Number(event.target.value))}
-                aria-label="Volumen del presentador"
-              />
-            </label>
-            <label>
-              Música
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={state.config.musicVolume}
-                onChange={(event) => onMusicVolume(Number(event.target.value))}
-                aria-label="Volumen de música"
-              />
-            </label>
-            <label>
-              Efectos
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={state.config.sfxVolume}
-                onChange={(event) => onSfxVolume(Number(event.target.value))}
-                aria-label="Volumen de efectos"
-              />
-            </label>
-          </div>
-        ) : null}
-      </div>
 
       {state.paused && !opening ? (
         <div className="pause-overlay" data-testid="pause-overlay">

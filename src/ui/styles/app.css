@@ -935,12 +935,40 @@ label {
   justify-content: center;
 }
 
-.game__audio {
+.audio-toggle {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 auto;
+  flex: none;
+}
+
+.audio-toggle__button {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border-radius: 999px;
+  flex: none;
+}
+
+.audio-toggle__button--open {
+  border-color: var(--gold);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 200, 61, 0.55),
+    0 0 0 3px rgba(255, 200, 61, 0.2);
+}
+
+.audio-toggle__icon {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.volumes.audio-toggle__panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 30;
+  width: min(92vw, 24rem);
+  margin: 0;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
 }
 
 .volumes {
@@ -1448,6 +1476,11 @@ label {
     flex: 1;
   }
 
+  .game__header-actions .audio-toggle,
+  .game__header-actions .audio-toggle__button {
+    flex: none;
+  }
+
   .action-row {
     grid-template-columns: 1fr;
   }
@@ -1465,8 +1498,8 @@ label {
     --roller-w: min(92vw, 64vh);
   }
 
-  .volumes {
-    width: 100%;
+  .volumes.audio-toggle__panel {
+    width: min(92vw, 24rem);
     border-radius: 18px;
   }
 }

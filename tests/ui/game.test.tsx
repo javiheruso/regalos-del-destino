@@ -96,10 +96,13 @@ describe('GameScreen control matrix', () => {
 });
 
 describe('GameScreen volumes', () => {
-  it('keeps the audio controls hidden until the user opens them', async () => {
+  it('keeps the audio controls behind a closed icon toggle in the header', async () => {
     const user = userEvent.setup();
     renderGame(stateAt('awaiting-spin'));
     const toggle = screen.getByTestId('toggle-game-audio-settings');
+    expect(toggle.closest('.game__header-actions')).not.toBeNull();
+    expect(toggle).toHaveAccessibleName('Mostrar ajustes de audio');
+    expect(screen.getByTestId('audio-toggle-icon')).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', 'game-audio-settings');
     expect(screen.queryByTestId('game-audio-settings')).not.toBeInTheDocument();
@@ -108,6 +111,7 @@ describe('GameScreen volumes', () => {
     ).not.toBeInTheDocument();
 
     await user.click(toggle);
+    expect(toggle).toHaveAccessibleName('Ocultar ajustes de audio');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('game-audio-settings')).toBeInTheDocument();
     expect(
@@ -119,6 +123,22 @@ describe('GameScreen volumes', () => {
     expect(
       (screen.getByLabelText('Volumen de efectos') as HTMLInputElement).value,
     ).toBe('0.45');
+  });
+
+  it('toggles the audio panel from the keyboard', async () => {
+    const user = userEvent.setup();
+    renderGame(stateAt('awaiting-spin'));
+    const toggle = screen.getByTestId('toggle-game-audio-settings');
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('game-audio-settings')).toBeInTheDocument();
+
+    await user.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('game-audio-settings')).not.toBeInTheDocument();
   });
 
   it('reports music and effects changes separately', async () => {
