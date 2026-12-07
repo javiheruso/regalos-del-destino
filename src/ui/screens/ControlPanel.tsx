@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ActionDefinition, ActionType } from '../../domain/actions';
 import { isEffectBearingFactory } from '../../domain/actions';
 import {
@@ -47,6 +47,64 @@ const TYPE_LABELS: Record<ActionType, string> = {
   lose: 'Perder turno',
 };
 
+interface WeightInputProps {
+  value: number;
+  disabled: boolean;
+  label: string;
+  testId?: string;
+  onChange: (value: number) => void;
+}
+
+/**
+ * Numeric weight field that keeps the draft text under control.
+ *
+ * Selecting a `0` and typing `10` must replace the zero instead of producing
+ * `010`, and an intentional `0` must still be possible. Normalizing on every
+ * change (and clamping to 0..100) keeps the visible value in sync with the
+ * integer weights the domain already validates.
+ */
+function WeightInput({
+  value,
+  disabled,
+  label,
+  testId,
+  onChange,
+}: WeightInputProps) {
+  // While the user is editing we keep their normalized draft text; when the
+  // field is idle the displayed value follows the controlled prop directly.
+  const [draft, setDraft] = useState<string | null>(null);
+
+  function commit(raw: string) {
+    if (raw.trim() === '') {
+      setDraft('');
+      onChange(0);
+      return;
+    }
+    const numeric = Number(raw);
+    if (!Number.isFinite(numeric)) return;
+    const clamped = Math.min(100, Math.max(0, Math.round(numeric)));
+    setDraft(String(clamped));
+    onChange(clamped);
+  }
+
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={0}
+      max={100}
+      step={1}
+      value={draft ?? String(value)}
+      disabled={disabled}
+      aria-label={label}
+      data-testid={testId}
+      onFocus={() => setDraft(String(value))}
+      onChange={(event) => commit(event.target.value)}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 export function ControlPanel({
   config,
   actions,
@@ -65,6 +123,13 @@ export function ControlPanel({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  // Audio settings start closed on the panel's main view; the explicit toggle
+  // below is the only way to reveal them.
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [editingActionId, setEditingActionId] = useState<string | null>(null);
+
+  const detailBackRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusId = useRef<string | null>(null);
 
   function patchConfig(patch: Partial<SessionConfig>) {
     setDraftConfig((current) => ({ ...current, ...patch }));
@@ -122,6 +187,7 @@ export function ControlPanel({
       return;
     }
     setDraftActions(restoreFactoryDefaults());
+    setEditingActionId(null);
     setSaved(false);
   }
 
@@ -134,6 +200,48 @@ export function ControlPanel({
     const media = resolveActionMedia(action, manifest);
     return resolveMediaUrl(baseUrl, media.audio, assetUrls);
   }
+
+  function openActionDetails(id: string) {
+    restoreFocusId.current = id;
+    setEditingActionId(id);
+  }
+
+  function closeActionDetails() {
+    setEditingActionId(null);
+  }
+
+  function handleDeleteAction(id: string) {
+    setDraftActions((current) => deleteAction(current, id));
+    setEditingActionId(null);
+    setSaved(false);
+  }
+
+  function handleMoveAction(id: string, direction: -1 | 1) {
+    setDraftActions((current) => moveAction(current, id, direction));
+    setSaved(false);
+  }
+
+  const editingAction = editingActionId
+    ? (draftActions.find((action) => action.id === editingActionId) ?? null)
+    : null;
+  const editingActionIndex = editingAction
+    ? draftActions.findIndex((action) => action.id === editingAction.id)
+    : -1;
+
+  // Move focus into the detail view when it opens and give it back to the row
+  // that triggered it when the user returns to the compact list.
+  useEffect(() => {
+    if (editingActionId) {
+      detailBackRef.current?.focus();
+      return;
+    }
+    const id = restoreFocusId.current;
+    if (!id) return;
+    restoreFocusId.current = null;
+    document
+      .querySelector<HTMLElement>(`[data-testid="open-action-${id}"]`)
+      ?.focus();
+  }, [editingActionId]);
 
   const activeDrafts = draftActions.filter((action) => action.active);
   const discoveryTotal = activeDrafts.reduce(
@@ -249,54 +357,19 @@ export function ControlPanel({
             <>
               <p className="muted">
                 Reparto fijo 40% descubrimiento / 60% conquista. Los pesos son
-                relativos; se normalizan sobre las acciones activas con peso.
+                relativos; se normalizan sobre las acciones activas con peso y
+                se editan en el detalle de cada acción.
               </p>
-              <div className="weights">
-                <div className="weights__head">
-                  <span>Acción</span>
-                  <span>Descubrimiento</span>
-                  <span>Conquista</span>
-                </div>
-                {draftActions.map((action) => (
-                  <div className="weights__row" key={action.id}>
-                    <span className="weights__name">{action.name}</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={action.weights?.discovery ?? 0}
-                      disabled={!action.active}
-                      onChange={(event) =>
-                        patchWeights(
-                          action,
-                          'discovery',
-                          Number(event.target.value),
-                        )
-                      }
-                      aria-label={`Peso de descubrimiento de ${action.name}`}
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={action.weights?.conquest ?? 0}
-                      disabled={!action.active}
-                      onChange={(event) =>
-                        patchWeights(
-                          action,
-                          'conquest',
-                          Number(event.target.value),
-                        )
-                      }
-                      aria-label={`Peso de conquista de ${action.name}`}
-                    />
-                  </div>
-                ))}
-                <div className="weights__totals">
-                  <span>Totales</span>
+              <div className="weights__totals" aria-label="Totales de peso">
+                <span>Totales</span>
+                <span>
+                  Descubrimiento{' '}
                   <strong data-testid="discovery-total">{discoveryTotal}</strong>
+                </span>
+                <span>
+                  Conquista{' '}
                   <strong data-testid="conquest-total">{conquestTotal}</strong>
-                </div>
+                </span>
               </div>
             </>
           ) : (
@@ -364,49 +437,74 @@ export function ControlPanel({
               </label>
             ))}
           </div>
-          <div className="field-grid">
-            <label>
-              Volumen del presentador
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={draftConfig.voiceVolume}
-                onChange={(event) => patchConfig({ voiceVolume: Number(event.target.value) })}
-              />
-            </label>
-            <label>
-              Volumen de música
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={draftConfig.musicVolume}
-                onChange={(event) => patchConfig({ musicVolume: Number(event.target.value) })}
-              />
-            </label>
-            <label>
-              Volumen de efectos
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={draftConfig.sfxVolume}
-                onChange={(event) => patchConfig({ sfxVolume: Number(event.target.value) })}
-              />
-            </label>
+        </section>
+
+        <section className="panel-section">
+          <div className="section-heading">
+            <h3>Audio</h3>
+            <button
+              type="button"
+              className="button button--ghost"
+              aria-expanded={audioOpen}
+              aria-controls="audio-settings"
+              onClick={() => setAudioOpen((open) => !open)}
+              data-testid="toggle-audio-settings"
+            >
+              {audioOpen ? 'Ocultar ajustes de audio' : 'Mostrar ajustes de audio'}
+            </button>
           </div>
+          <p className="muted">
+            {audioOpen
+              ? 'Ajusta el volumen de la voz, la música y los efectos.'
+              : 'Los ajustes de audio están cerrados. Ábrelos para cambiar los volúmenes.'}
+          </p>
+          {audioOpen ? (
+            <div id="audio-settings" className="field-grid" data-testid="audio-settings">
+              <label>
+                Volumen del presentador
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={draftConfig.voiceVolume}
+                  onChange={(event) => patchConfig({ voiceVolume: Number(event.target.value) })}
+                />
+              </label>
+              <label>
+                Volumen de música
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={draftConfig.musicVolume}
+                  onChange={(event) => patchConfig({ musicVolume: Number(event.target.value) })}
+                />
+              </label>
+              <label>
+                Volumen de efectos
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={draftConfig.sfxVolume}
+                  onChange={(event) => patchConfig({ sfxVolume: Number(event.target.value) })}
+                />
+              </label>
+            </div>
+          ) : null}
         </section>
 
         <section className="panel-section">
           <div className="section-heading">
             <h3>Acciones</h3>
-            <button type="button" className="button button--ghost" onClick={handleRestore}>
-              Restaurar predeterminadas
-            </button>
+            {editingAction ? null : (
+              <button type="button" className="button button--ghost" onClick={handleRestore}>
+                Restaurar predeterminadas
+              </button>
+            )}
           </div>
 
           {uploadError ? (
@@ -415,159 +513,278 @@ export function ControlPanel({
             </p>
           ) : null}
 
-          <ul className="action-list">
-            {draftActions.map((action, index) => {
-              const imageUrl = imageFor(action);
-              const audioUrl = audioFor(action);
-              return (
-                <li className="action-row" key={action.id} data-testid={`action-row-${action.id}`}>
-                  <div className="action-row__preview">
-                    {imageUrl ? (
-                      <img src={imageUrl} alt={action.name} />
-                    ) : (
-                      <span className="action-row__fallback">{action.name}</span>
-                    )}
+          {editingAction ? (
+            <div
+              className="action-detail"
+              data-testid={`action-detail-${editingAction.id}`}
+              role="group"
+              aria-labelledby={`action-detail-title-${editingAction.id}`}
+            >
+              <div className="action-detail__head">
+                <button
+                  ref={detailBackRef}
+                  type="button"
+                  className="button button--ghost"
+                  onClick={closeActionDetails}
+                  data-testid="action-detail-back"
+                >
+                  ← Volver a la lista
+                </button>
+                <h4 id={`action-detail-title-${editingAction.id}`}>
+                  {editingAction.name || 'Acción sin nombre'}
+                </h4>
+              </div>
+
+              <div className="action-detail__preview">
+                {imageFor(editingAction) ? (
+                  <img src={imageFor(editingAction) ?? undefined} alt={editingAction.name} />
+                ) : (
+                  <span className="action-row__fallback">{editingAction.name}</span>
+                )}
+              </div>
+
+              <div className="action-row__fields">
+                <label>
+                  Nombre
+                  <input
+                    type="text"
+                    value={editingAction.name}
+                    onChange={(event) =>
+                      patchAction(editingAction.id, { name: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Descripción
+                  <input
+                    type="text"
+                    value={editingAction.description}
+                    onChange={(event) =>
+                      patchAction(editingAction.id, {
+                        description: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Efecto
+                  <input
+                    type="text"
+                    readOnly
+                    value={EFFECT_LABELS[editingAction.effect]}
+                    data-testid={`effect-${editingAction.id}`}
+                  />
+                </label>
+                <label>
+                  Tipo
+                  <select
+                    value={editingAction.type}
+                    disabled={isEffectBearingFactory(editingAction)}
+                    onChange={(event) =>
+                      patchAction(editingAction.id, {
+                        type: event.target.value as ActionType,
+                      })
+                    }
+                  >
+                    {Object.entries(TYPE_LABELS).map(([value, label]) => (
+                      <option value={value} key={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={editingAction.active}
+                    onChange={(event) =>
+                      patchAction(editingAction.id, {
+                        active: event.target.checked,
+                      })
+                    }
+                    data-testid={`toggle-active-${editingAction.id}`}
+                  />
+                  Activa
+                </label>
+                <label>
+                  Imagen
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(event) =>
+                      void handleUpload(
+                        editingAction.id,
+                        'image',
+                        event.target.files?.[0],
+                      )
+                    }
+                  />
+                </label>
+                <label>
+                  Audio principal
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    onChange={(event) =>
+                      void handleUpload(
+                        editingAction.id,
+                        'audio',
+                        event.target.files?.[0],
+                      )
+                    }
+                  />
+                </label>
+                {audioFor(editingAction) ? (
+                  <audio
+                    controls
+                    preload="none"
+                    src={audioFor(editingAction) ?? undefined}
+                    className="audio-preview"
+                  />
+                ) : (
+                  <p className="muted">Sin audio: se continuará sin locución.</p>
+                )}
+              </div>
+
+              {draftConfig.phasesEnabled ? (
+                <fieldset className="action-weights">
+                  <legend>Pesos</legend>
+                  <div className="action-weights__grid">
+                    <div className="action-weights__field">
+                      <span>Descubrimiento</span>
+                      <WeightInput
+                        key={`${editingAction.id}-discovery`}
+                        value={editingAction.weights?.discovery ?? 0}
+                        disabled={!editingAction.active}
+                        label={`Peso de descubrimiento de ${editingAction.name}`}
+                        onChange={(value) =>
+                          patchWeights(editingAction, 'discovery', value)
+                        }
+                      />
+                    </div>
+                    <div className="action-weights__field">
+                      <span>Conquista</span>
+                      <WeightInput
+                        key={`${editingAction.id}-conquest`}
+                        value={editingAction.weights?.conquest ?? 0}
+                        disabled={!editingAction.active}
+                        label={`Peso de conquista de ${editingAction.name}`}
+                        onChange={(value) =>
+                          patchWeights(editingAction, 'conquest', value)
+                        }
+                      />
+                    </div>
                   </div>
-                  <div className="action-row__fields">
-                    <label>
-                      Nombre
-                      <input
-                        type="text"
-                        value={action.name}
-                        onChange={(event) =>
-                          patchAction(action.id, { name: event.target.value })
-                        }
-                      />
-                    </label>
-                    <label>
-                      Descripción
-                      <input
-                        type="text"
-                        value={action.description}
-                        onChange={(event) =>
-                          patchAction(action.id, { description: event.target.value })
-                        }
-                      />
-                    </label>
-                    <label>
-                      Efecto
-                      <input
-                        type="text"
-                        readOnly
-                        value={EFFECT_LABELS[action.effect]}
-                        data-testid={`effect-${action.id}`}
-                      />
-                    </label>
-                    <label>
-                      Tipo
-                      <select
-                        value={action.type}
-                        disabled={isEffectBearingFactory(action)}
-                        onChange={(event) =>
-                          patchAction(action.id, {
-                            type: event.target.value as ActionType,
-                          })
-                        }
-                      >
-                        {Object.entries(TYPE_LABELS).map(([value, label]) => (
-                          <option value={value} key={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="checkbox">
-                      <input
-                        type="checkbox"
-                        checked={action.active}
-                        onChange={(event) =>
-                          patchAction(action.id, { active: event.target.checked })
-                        }
-                        data-testid={`toggle-active-${action.id}`}
-                      />
-                      Activa
-                    </label>
-                    <label>
-                      Imagen
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(event) =>
-                          void handleUpload(action.id, 'image', event.target.files?.[0])
-                        }
-                      />
-                    </label>
-                    <label>
-                      Audio principal
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        onChange={(event) =>
-                          void handleUpload(action.id, 'audio', event.target.files?.[0])
-                        }
-                      />
-                    </label>
-                    {audioUrl ? (
-                      <audio controls preload="none" src={audioUrl} className="audio-preview" />
-                    ) : (
-                      <p className="muted">Sin audio: se continuará sin locución.</p>
-                    )}
-                  </div>
-                  <div className="action-row__tools">
-                    <button
-                      type="button"
-                      className="button button--ghost"
-                      onClick={() =>
-                        setDraftActions((current) => moveAction(current, action.id, -1))
-                      }
-                      disabled={index === 0}
-                      aria-label={`Subir ${action.name}`}
+                  <p className="muted">
+                    Pesos relativos; las acciones inactivas no participan en el
+                    sorteo.
+                  </p>
+                </fieldset>
+              ) : (
+                <p className="muted">
+                  Con las fases desactivadas el sorteo es uniforme entre las
+                  acciones activas.
+                </p>
+              )}
+
+              <div className="action-detail__tools">
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  onClick={() => handleMoveAction(editingAction.id, -1)}
+                  disabled={editingActionIndex === 0}
+                  aria-label={`Subir ${editingAction.name}`}
+                >
+                  ↑ Subir
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  onClick={() => handleMoveAction(editingAction.id, 1)}
+                  disabled={editingActionIndex === draftActions.length - 1}
+                  aria-label={`Bajar ${editingAction.name}`}
+                >
+                  ↓ Bajar
+                </button>
+                {!editingAction.isFactory ? (
+                  <button
+                    type="button"
+                    className="button button--danger"
+                    onClick={() => handleDeleteAction(editingAction.id)}
+                    aria-label={`Eliminar ${editingAction.name}`}
+                  >
+                    Eliminar
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <>
+              <ul className="action-list action-list--compact" aria-label="Lista de acciones">
+                {draftActions.map((action) => {
+                  const imageUrl = imageFor(action);
+                  return (
+                    <li
+                      className="action-card"
+                      key={action.id}
+                      data-testid={`action-row-${action.id}`}
                     >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      className="button button--ghost"
-                      onClick={() =>
-                        setDraftActions((current) => moveAction(current, action.id, 1))
-                      }
-                      disabled={index === draftActions.length - 1}
-                      aria-label={`Bajar ${action.name}`}
-                    >
-                      ↓
-                    </button>
-                    {!action.isFactory ? (
                       <button
                         type="button"
-                        className="button button--danger"
-                        onClick={() =>
-                          setDraftActions((current) => deleteAction(current, action.id))
-                        }
-                        aria-label={`Eliminar ${action.name}`}
+                        className="action-card__open"
+                        onClick={() => openActionDetails(action.id)}
+                        aria-label={`Abrir detalles de ${action.name}`}
+                        data-testid={`open-action-${action.id}`}
                       >
-                        Eliminar
+                        <span className="action-card__preview">
+                          {imageUrl ? (
+                            <img src={imageUrl} alt={action.name} />
+                          ) : (
+                            <span className="action-card__fallback">
+                              Sin imagen
+                            </span>
+                          )}
+                        </span>
+                        <span className="action-card__name">{action.name}</span>
                       </button>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                      <label className="checkbox action-card__toggle">
+                        <input
+                          type="checkbox"
+                          checked={action.active}
+                          onChange={(event) =>
+                            patchAction(action.id, {
+                              active: event.target.checked,
+                            })
+                          }
+                          data-testid={`toggle-active-${action.id}`}
+                          aria-label={`Activa ${action.name}`}
+                        />
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
 
-          <div className="add-action">
-            <label>
-              Nueva acción
-              <input
-                type="text"
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-                placeholder="Nombre de la acción"
-              />
-            </label>
-            <button type="button" className="button button--secondary" onClick={handleAddAction}>
-              Añadir acción
-            </button>
-          </div>
+              <div className="add-action">
+                <label>
+                  Nueva acción
+                  <input
+                    type="text"
+                    value={newName}
+                    onChange={(event) => setNewName(event.target.value)}
+                    placeholder="Nombre de la acción"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={handleAddAction}
+                >
+                  Añadir acción
+                </button>
+              </div>
+            </>
+          )}
         </section>
 
         {errors.length > 0 ? (

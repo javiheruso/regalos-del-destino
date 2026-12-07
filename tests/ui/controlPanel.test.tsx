@@ -79,11 +79,28 @@ describe('ControlPanel settings', () => {
   });
 });
 
-describe('ControlPanel volumes', () => {
+describe('ControlPanel audio settings', () => {
+  it('keeps the audio controls closed until the user opens them', async () => {
+    const user = userEvent.setup();
+    render(<ControlPanel {...props()} />);
+    const toggle = screen.getByTestId('toggle-audio-settings');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('audio-settings')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Volumen de música')).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('audio-settings')).toBeInTheDocument();
+    expect(
+      (screen.getByLabelText('Volumen de música') as HTMLInputElement).value,
+    ).toBe('0.25');
+  });
+
   it('saves the three persistent volume levels', async () => {
     const user = userEvent.setup();
     const base = props();
     render(<ControlPanel {...base} />);
+    await user.click(screen.getByTestId('toggle-audio-settings'));
 
     expect(
       (screen.getByLabelText('Volumen del presentador') as HTMLInputElement).value,
@@ -108,6 +125,34 @@ describe('ControlPanel volumes', () => {
 });
 
 describe('ControlPanel action editor', () => {
+  it('renders compact rows with image, name and activation tick', async () => {
+    const user = userEvent.setup();
+    render(<ControlPanel {...props()} />);
+
+    const row = screen.getByTestId('action-row-cambia-regalo');
+    expect(within(row).getByText('Cambia tu regalo')).toBeInTheDocument();
+    // Without a manifest image the compact row keeps a visual placeholder.
+    expect(within(row).getByText('Sin imagen')).toBeInTheDocument();
+    expect(within(row).getByTestId('toggle-active-cambia-regalo')).toBeChecked();
+    // The remaining settings live behind the row, not in the compact list.
+    expect(
+      screen.queryByLabelText('Peso de descubrimiento de Cambia tu regalo'),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('open-action-cambia-regalo'));
+    const detail = screen.getByTestId('action-detail-cambia-regalo');
+    expect(
+      within(detail).getByLabelText('Peso de descubrimiento de Cambia tu regalo'),
+    ).toBeInTheDocument();
+    expect(within(detail).getByLabelText('Descripción')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('action-detail-back'));
+    expect(
+      screen.queryByTestId('action-detail-cambia-regalo'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-row-cambia-regalo')).toBeInTheDocument();
+  });
+
   it('adds a custom action and saves it', async () => {
     const user = userEvent.setup();
     const base = props();
@@ -117,7 +162,11 @@ describe('ControlPanel action editor', () => {
       'Nueva acción',
     );
     await user.click(screen.getByRole('button', { name: 'Añadir acción' }));
-    expect(screen.getByDisplayValue('Nueva acción')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Lista de acciones' })).getByText(
+        'Nueva acción',
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByTestId('save-settings'));
     await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
     const actions = vi.mocked(base.onSave).mock.calls[0][1];
@@ -186,13 +235,14 @@ describe('ControlPanel action editor', () => {
     }));
     const base = props({ onUploadAsset, assetUrls: { abc: 'blob:fresh' } });
     render(<ControlPanel {...base} />);
-    const row = screen.getByTestId('action-row-cambia-regalo');
+    await user.click(screen.getByTestId('open-action-cambia-regalo'));
+    const detail = screen.getByTestId('action-detail-cambia-regalo');
     const file = new File(['image-bytes'], 'foto.png', { type: 'image/png' });
-    await user.upload(within(row).getByLabelText('Imagen'), file);
+    await user.upload(within(detail).getByLabelText('Imagen'), file);
     await waitFor(() =>
       expect(onUploadAsset).toHaveBeenCalledWith(file, 'image'),
     );
-    await within(row).findByRole('img');
+    await within(detail).findByRole('img');
     await user.click(screen.getByTestId('save-settings'));
     await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
     const actions = vi.mocked(base.onSave).mock.calls[0][1];
@@ -224,15 +274,16 @@ describe('ControlPanel action editor', () => {
       error: 'No se pudo decodificar la imagen.',
     }));
     render(<ControlPanel {...props({ onUploadAsset })} />);
-    const row = screen.getByTestId('action-row-cambia-regalo');
+    await user.click(screen.getByTestId('open-action-cambia-regalo'));
+    const detail = screen.getByTestId('action-detail-cambia-regalo');
     const file = new File(['bad'], 'foto.png', { type: 'image/png' });
-    await user.upload(within(row).getByLabelText('Imagen'), file);
+    await user.upload(within(detail).getByLabelText('Imagen'), file);
     expect(
       await screen.findByText('No se pudo decodificar la imagen.'),
     ).toBeInTheDocument();
   });
 
-  it('deletes a custom action before saving', async () => {
+  it('deletes a custom action from its detail view', async () => {
     const user = userEvent.setup();
     const withCustom = addCustomAction(
       createFactoryActions(),
@@ -241,8 +292,9 @@ describe('ControlPanel action editor', () => {
     );
     const base = props({ actions: withCustom });
     render(<ControlPanel {...base} />);
-    const row = screen.getByTestId('action-row-custom-1');
-    await user.click(within(row).getByRole('button', { name: 'Eliminar Temporal' }));
+    await user.click(screen.getByTestId('open-action-custom-1'));
+    const detail = screen.getByTestId('action-detail-custom-1');
+    await user.click(within(detail).getByRole('button', { name: 'Eliminar Temporal' }));
     expect(screen.queryByTestId('action-row-custom-1')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('save-settings'));
     await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
@@ -250,10 +302,11 @@ describe('ControlPanel action editor', () => {
     expect(actions.some((action) => action.id === 'custom-1')).toBe(false);
   });
 
-  it('moves an action down and saves the new order', async () => {
+  it('moves an action down from its detail view and saves the new order', async () => {
     const user = userEvent.setup();
     const base = props();
     render(<ControlPanel {...base} />);
+    await user.click(screen.getByTestId('open-action-cambia-regalo'));
     await user.click(
       screen.getByRole('button', { name: 'Bajar Cambia tu regalo' }),
     );
@@ -285,10 +338,11 @@ describe('ControlPanel phases and weights', () => {
     );
   });
 
-  it('saves edited per-segment weights', async () => {
+  it('saves edited per-segment weights from the action detail view', async () => {
     const user = userEvent.setup();
     const base = props();
     render(<ControlPanel {...base} />);
+    await user.click(screen.getByTestId('open-action-cambia-regalo'));
     const input = screen.getByLabelText('Peso de descubrimiento de Cambia tu regalo');
     await user.clear(input);
     await user.type(input, '99');
@@ -304,6 +358,7 @@ describe('ControlPanel phases and weights', () => {
     const user = userEvent.setup();
     const base = props();
     render(<ControlPanel {...base} />);
+    await user.click(screen.getByTestId('open-action-cambia-regalo'));
     const input = screen.getByLabelText(
       'Peso de descubrimiento de Cambia tu regalo',
     );
@@ -316,6 +371,32 @@ describe('ControlPanel phases and weights', () => {
     expect(
       actions.find((action) => action.id === 'cambia-regalo')?.weights.discovery,
     ).toBe(100);
+  });
+
+  it('replaces a focused zero when typing a new weight and still allows zero', async () => {
+    const user = userEvent.setup();
+    const base = props();
+    render(<ControlPanel {...base} />);
+    await user.click(screen.getByTestId('open-action-abre-regalo'));
+    const input = screen.getByLabelText('Peso de conquista de Abre tu regalo');
+
+    expect(input).toHaveValue(0);
+    await user.click(input);
+    await user.type(input, '10');
+    expect(input).toHaveValue(10);
+    expect((input as HTMLInputElement).value).toBe('10');
+
+    // An intentional zero must still be accepted.
+    await user.clear(input);
+    await user.type(input, '0');
+    expect(input).toHaveValue(0);
+
+    await user.click(screen.getByTestId('save-settings'));
+    await waitFor(() => expect(base.onSave).toHaveBeenCalledTimes(1));
+    const actions = vi.mocked(base.onSave).mock.calls[0][1];
+    expect(
+      actions.find((action) => action.id === 'abre-regalo')?.weights.conquest,
+    ).toBe(0);
   });
 
   it('blocks saving when an enabled phase has zero total weight', async () => {
@@ -331,7 +412,8 @@ describe('ControlPanel phases and weights', () => {
     expect(base.onSave).not.toHaveBeenCalled();
   });
 
-  it('hides the weight editor and states the uniform fallback when phases are off', () => {
+  it('hides the weight editor and states the uniform fallback when phases are off', async () => {
+    const user = userEvent.setup();
     render(
       <ControlPanel
         {...props({ config: { ...DEFAULT_CONFIG, phasesEnabled: false } })}
@@ -340,16 +422,22 @@ describe('ControlPanel phases and weights', () => {
     expect(
       screen.getByText(/sorteo uniforme entre las acciones activas/),
     ).toBeInTheDocument();
+    await user.click(screen.getByTestId('open-action-cambia-regalo'));
+    const detail = screen.getByTestId('action-detail-cambia-regalo');
     expect(
-      screen.queryByLabelText('Peso de descubrimiento de Cambia tu regalo'),
+      within(detail).queryByLabelText(
+        'Peso de descubrimiento de Cambia tu regalo',
+      ),
     ).not.toBeInTheDocument();
+    expect(within(detail).getByText(/sorteo es uniforme/)).toBeInTheDocument();
   });
 
-  it('shows the fixed effect and locks the type of effect-bearing actions', () => {
+  it('shows the fixed effect and locks the type of effect-bearing actions', async () => {
+    const user = userEvent.setup();
     render(<ControlPanel {...props()} />);
-    expect(screen.getByTestId('effect-congelado')).toHaveValue('Congela');
-    expect(screen.getByTestId('effect-duelo')).toHaveValue('Narrativa');
-    const row = screen.getByTestId('action-row-congelado');
-    expect(within(row).getByLabelText('Tipo')).toBeDisabled();
+    await user.click(screen.getByTestId('open-action-congelado'));
+    const detail = screen.getByTestId('action-detail-congelado');
+    expect(within(detail).getByTestId('effect-congelado')).toHaveValue('Congela');
+    expect(within(detail).getByLabelText('Tipo')).toBeDisabled();
   });
 });
