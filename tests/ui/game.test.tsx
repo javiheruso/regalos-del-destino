@@ -96,8 +96,20 @@ describe('GameScreen control matrix', () => {
 });
 
 describe('GameScreen volumes', () => {
-  it('shows presenter 100%, music 25% and effects 45% by default', () => {
+  it('keeps the audio controls hidden until the user opens them', async () => {
+    const user = userEvent.setup();
     renderGame(stateAt('awaiting-spin'));
+    const toggle = screen.getByTestId('toggle-game-audio-settings');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', 'game-audio-settings');
+    expect(screen.queryByTestId('game-audio-settings')).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Volumen del presentador'),
+    ).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('game-audio-settings')).toBeInTheDocument();
     expect(
       (screen.getByLabelText('Volumen del presentador') as HTMLInputElement).value,
     ).toBe('1');
@@ -109,8 +121,10 @@ describe('GameScreen volumes', () => {
     ).toBe('0.45');
   });
 
-  it('reports music and effects changes separately', () => {
+  it('reports music and effects changes separately', async () => {
+    const user = userEvent.setup();
     const handlers = renderGame(stateAt('awaiting-spin'));
+    await user.click(screen.getByTestId('toggle-game-audio-settings'));
     fireEvent.change(screen.getByLabelText('Volumen de música'), {
       target: { value: '0.5' },
     });

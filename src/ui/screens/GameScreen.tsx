@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { GameState } from '../../engine/types';
 import type { Controls } from '../../engine/types';
 import { finalStretchActive } from '../../domain/finalStretch';
@@ -60,6 +61,7 @@ export function GameScreen({
   backgroundUrl = null,
   logoUrl = null,
 }: GameScreenProps) {
+  const [audioOpen, setAudioOpen] = useState(false);
   const spinning = state.phase === 'spinning';
   const opening = state.phase === 'collective-opening';
   const awaitingVoice =
@@ -321,43 +323,62 @@ export function GameScreen({
         </div>
       ) : null}
 
-      <div className="volumes" aria-label="Volumen">
-        <label>
-          Presentador
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={state.config.voiceVolume}
-            onChange={(event) => onVoiceVolume(Number(event.target.value))}
-            aria-label="Volumen del presentador"
-          />
-        </label>
-        <label>
-          Música
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={state.config.musicVolume}
-            onChange={(event) => onMusicVolume(Number(event.target.value))}
-            aria-label="Volumen de música"
-          />
-        </label>
-        <label>
-          Efectos
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={state.config.sfxVolume}
-            onChange={(event) => onSfxVolume(Number(event.target.value))}
-            aria-label="Volumen de efectos"
-          />
-        </label>
+      <div className="game__audio">
+        <button
+          type="button"
+          className="button button--ghost"
+          aria-expanded={audioOpen}
+          aria-controls="game-audio-settings"
+          onClick={() => setAudioOpen((open) => !open)}
+          data-testid="toggle-game-audio-settings"
+        >
+          {audioOpen ? 'Ocultar ajustes de audio' : 'Mostrar ajustes de audio'}
+        </button>
+        {audioOpen ? (
+          <div
+            id="game-audio-settings"
+            className="volumes"
+            aria-label="Volumen"
+            data-testid="game-audio-settings"
+          >
+            <label>
+              Presentador
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={state.config.voiceVolume}
+                onChange={(event) => onVoiceVolume(Number(event.target.value))}
+                aria-label="Volumen del presentador"
+              />
+            </label>
+            <label>
+              Música
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={state.config.musicVolume}
+                onChange={(event) => onMusicVolume(Number(event.target.value))}
+                aria-label="Volumen de música"
+              />
+            </label>
+            <label>
+              Efectos
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={state.config.sfxVolume}
+                onChange={(event) => onSfxVolume(Number(event.target.value))}
+                aria-label="Volumen de efectos"
+              />
+            </label>
+          </div>
+        ) : null}
       </div>
 
       {state.paused && !opening ? (
